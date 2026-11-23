@@ -318,3 +318,8 @@ int fn_1_7BEB8(int index, struct GMAModelEntry *entry)
     }
     return 1;
 }
+
+#ifndef __MWERKS__
+/* PC: the size background.c allocates for world_theme.work (x64 layout) */
+u32 pc_bg_stm_work_size = sizeof(struct BgStmWork);
+#endif

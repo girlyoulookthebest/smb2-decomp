@@ -664,3 +664,8 @@ int fn_1_A1A9C(int index, struct StageBgModel *bg)
     }
     return 1;
 }
+
+#ifndef __MWERKS__
+/* PC: the size background.c allocates for world_theme.work (x64 layout) */
+u32 pc_bg_bns2_work_size = sizeof(struct BgBns2Work);
+#endif

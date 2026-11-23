@@ -868,6 +868,56 @@ u32 bg_work_sizes[] =
     0x00000000,
 };
 
+#ifndef __MWERKS__
+/* bg_work_sizes are the GC sizes of the bg_*.c work structs, which hold
+ * pointers, so they grow on x64.  Allocate each theme's real struct size
+ * (sizeof, exported by its bg_*.c), never less than the GC size.  Doubling
+ * the GC size instead left bg_lav2 (Monkey Race course 4) without room in
+ * the race's bg heap. */
+extern u32 pc_bg_bil2_work_size, pc_bg_bns_work_size, pc_bg_bns2_work_size, pc_bg_bow2_author_work_size, pc_bg_bubble_work_size, pc_bg_end_work_size, pc_bg_gear_work_size, pc_bg_jun_work_size, pc_bg_jun2_work_size, pc_bg_lava_work_size, pc_bg_mst_work_size, pc_bg_park2_work_size, pc_bg_pil_work_size, pc_bg_pil2_work_size, pc_bg_pot_work_size, pc_bg_snd_work_size, pc_bg_spa_work_size, pc_bg_spa2_work_size, pc_bg_stm_work_size, pc_bg_sun_work_size, pc_bg_wat_work_size, pc_bg_wat2_work_size, pc_bg_whale_work_size;
+static u32 *const pc_bg_work_size_vars[] =
+{
+    [2] = &pc_bg_jun_work_size,
+    [3] = &pc_bg_wat_work_size,
+    [5] = &pc_bg_sun_work_size,
+    [6] = &pc_bg_spa_work_size,
+    [7] = &pc_bg_snd_work_size,
+    [9] = &pc_bg_stm_work_size,
+    [10] = &pc_bg_bns_work_size,
+    [11] = &pc_bg_pil_work_size,
+    [15] = &pc_bg_mst_work_size,
+    [16] = &pc_bg_end_work_size,
+    [17] = &pc_bg_lava_work_size,
+    [18] = &pc_bg_wat2_work_size,
+    [19] = &pc_bg_jun2_work_size,
+    [20] = &pc_bg_park2_work_size,
+    [21] = &pc_bg_pot_work_size,
+    [22] = &pc_bg_spa2_work_size,
+    [24] = &pc_bg_gear_work_size,
+    [25] = &pc_bg_bubble_work_size,
+    [26] = &pc_bg_bns2_work_size,
+    [29] = &pc_bg_pil2_work_size,
+    [30] = &pc_bg_bil2_work_size,
+    [32] = &pc_bg_whale_work_size,
+    [34] = &pc_bg_pot_work_size,
+    [36] = &pc_bg_bubble_work_size,
+    [38] = &pc_bg_gear_work_size,
+    [39] = &pc_bg_wat2_work_size,
+    [40] = &pc_bg_pil2_work_size,
+    [41] = &pc_bg_bow2_author_work_size,
+};
+
+static u32 pc_bg_work_size(int themeId)
+{
+    u32 size = bg_work_sizes[themeId];
+
+    if (themeId < (int)ARRAY_COUNT(pc_bg_work_size_vars) && pc_bg_work_size_vars[themeId] != NULL
+        && *pc_bg_work_size_vars[themeId] > size)
+        size = *pc_bg_work_size_vars[themeId];
+    return size;
+}
+#endif
+
 u8 STAGE_WORLD_THEMES[] =
 {
     0x00, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
@@ -1121,11 +1171,13 @@ void g_something_with_stage_world_themes2(int themeId)
             }
             if (bg_work_sizes[themeId] != 0)
             {
-                /* bg_work_sizes are the 32-bit sizes of the bg_*.c work structs,
-                 * which hold pointers; on x64 they grow by up to 1.9x (measured:
-                 * BgSpa2Work 0x170 -> 0x2B8), so scale by PC_PTR_SCALE. */
-                world_theme.work = alloc_from_heap_or_panic(currentHeap, bg_work_sizes[themeId] * PC_PTR_SCALE, "background.c", 0x3D2);
-                memset(world_theme.work, 0, bg_work_sizes[themeId] * PC_PTR_SCALE);
+#ifdef __MWERKS__
+                world_theme.work = alloc_from_heap_or_panic(currentHeap, bg_work_sizes[themeId], "background.c", 0x3D2);
+                memset(world_theme.work, 0, bg_work_sizes[themeId]);
+#else
+                world_theme.work = alloc_from_heap_or_panic(currentHeap, pc_bg_work_size(themeId), "background.c", 0x3D2);
+                memset(world_theme.work, 0, pc_bg_work_size(themeId));
+#endif
             }
         }
         OSSetCurrentHeap(oldHeap);

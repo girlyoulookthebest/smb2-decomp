@@ -1052,3 +1052,8 @@ int fn_1_76C48(int index, struct StageBgModel *bgObj)
     }
     return 1;
 }
+
+#ifndef __MWERKS__
+/* PC: the size background.c allocates for world_theme.work (x64 layout) */
+u32 pc_bg_snd_work_size = sizeof(struct BgSndWork);
+#endif

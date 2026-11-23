@@ -320,8 +320,27 @@ void fn_1_DD838(struct RenderEffect *rendEfc)
     }
 }
 
+#ifndef __MWERKS__
+/* PC: the reflection is rendered across the bg's sea model, which bg_pil
+ * takes from the stagedef's background model list.  Stage 151 (the only
+ * bg_pil stage; unused, no STAGE151.lz, so it loads STAGE000.lz) has no
+ * PIL_SEA_ model and the GC reads through NULL here (DSI at 0x8006249C in
+ * Dolphin with MMU on).  Skip the pass, as bg_pil_disp skips the sea. */
+static int pc_sea_missing(struct RenderEffect *rendEfc)
+{
+    if (((struct BgPilWork *)world_theme.work)->sea != NULL)
+        return 0;
+    ((struct RenderEffectSeaReflection *)rendEfc->work)->active = 0;
+    return 1;
+}
+#endif
+
 void g_some_rendefc_func_2(int arg0, struct RenderEffect *rendEfc)
 {
+#ifndef __MWERKS__
+    if (pc_sea_missing(rendEfc))
+        return;
+#endif
     switch (arg0)
     {
     case 1:
@@ -343,6 +362,10 @@ void fn_1_DDD7C(int arg0, struct RenderEffect *rendEfc)
 
     if ((dip_switches & 1) && get_max_gx_fifo_use_size() > 0xD9999)
         skip = 1;
+#ifndef __MWERKS__
+    if (pc_sea_missing(rendEfc))
+        return;
+#endif
     switch (arg0)
     {
     case 1:
