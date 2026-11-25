@@ -7,6 +7,7 @@
 #include "light.h"
 #include "mathutil.h"
 #include "mode.h"
+#include "pc_hfr.h"
 #include "stage.h"
 
 struct ShadowTexInfo
@@ -487,7 +488,9 @@ int fn_1_5C60C(struct GMAModel *model, struct ShadowCastReq *req, u8 **bufPtr, u
     }
     mtxa_mult_left(lookAt);
     load_gx_pos_nrm_mtx(mtxa->mtxA, 0);
+    HFR_TAG(HFR_K_SHADOW, HFR_PTR_ID(req->obj));  /* PC HFR: this caster's silhouette */
     avdisp_draw_model_unculled_sort_never(model);
+    HFR_UNTAG();
     mtxa_pop();
 
     GXSetTexCopySrc_cached(0, 0, w, h);

@@ -9,6 +9,7 @@
 #include "gx.h"
 #include "mathutil.h"
 #include "nl2ngc.h"
+#include "pc_hfr.h"
 
 struct ShadowTexInfo
 {
@@ -550,6 +551,16 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
     void *oldFunc;
     int ramp;
     float radius;
+#ifndef __MWERKS__
+    /* PC HFR: the receiver is drawn once per group of up to four shadows and
+     * which shadows land in which group changes as casters come into range.
+     * The draw must still pair with the same receiver draw of the other tick
+     * (its geometry is blended exactly like the receiver's own draw, or the
+     * depth-equal test drops the shadow), but its texture matrices belong to
+     * its group's casters: each slot's matrices blend with the slot of the
+     * same caster in the other tick's draw */
+    unsigned hfrIds[4] = {0, 0, 0, 0};  /* caster per shadow slot (texcoords 2k, 2k+1) */
+#endif
 
     if (s_reqCount == 0 || s_shadowsEnabled == 0)
         return;
@@ -643,6 +654,9 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
             }
         }
         GXSetTevKColorSel_cached(st.tevStage, j + 0xC);
+#ifndef __MWERKS__
+        hfrIds[st.stage] = HFR_PTR_ID(req->obj) | 1;
+#endif
         mtxa_push();
         mtxa_mult_left(req->texMtx);
         GXLoadTexMtxImm(mtxa->mtxA, st.texMtx, 0);
@@ -691,6 +705,7 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
                 st.numTexGens = n;
             }
         }
+        HFR_TEXSLOTS(hfrIds);
         switch (rcv.modelType)
         {
         case 0:
@@ -707,12 +722,16 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
             avdisp_draw_model_unculled_sort_never(rcv.model);
             break;
         }
+        HFR_TEXSLOTS(NULL);
         st.stage = 0;
         st.tevStage = 0;
         st.texGen = 0;
         st.texMtx = 0x1E;
         st.numKColors = 0;
         st.texMap = 0;
+#ifndef __MWERKS__
+        hfrIds[0] = hfrIds[1] = hfrIds[2] = hfrIds[3] = 0;
+#endif
     }
     if (st.stage != 0)
     {
@@ -728,6 +747,7 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
             if (st.numTexGens != n)
                 GXSetNumTexGens_cached(n);
         }
+        HFR_TEXSLOTS(hfrIds);
         switch (rcv.modelType)
         {
         case 0:
@@ -744,6 +764,7 @@ void g_some_shadow_draw_func(struct ShadowReceive *receive)
             avdisp_draw_model_unculled_sort_never(rcv.model);
             break;
         }
+        HFR_TEXSLOTS(NULL);
     }
     if (started)
     {

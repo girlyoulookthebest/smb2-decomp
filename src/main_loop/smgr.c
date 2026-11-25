@@ -79,6 +79,9 @@ BOOL fn_1_393B0(struct SmgrStream *stream);
 void sndStreamFrq(u32 stid, u32 frq);
 void sndStreamADPCMParameter(u32 stid, void *adpcmInfo);
 u32 sndStreamActivate(u32 stid);
+#ifndef __MWERKS__
+void pc_snd_stream_file(u32 stid, const char *fileName);   /* pc_port pc_sound_cat.c */
+#endif
 u32 fn_1_38E98(void *buffer1, u32 len1, void *buffer2, u32 len2, uptr user);
 void g_some_dvd_read_async_sound_callback(s32 result, void *fileInfo);
 s32 DVDGetCommandBlockStatus(void *block);
@@ -662,6 +665,10 @@ BOOL fn_1_393B0(struct SmgrStream *stream)
     sndStreamADPCMParameter(stream->sndId, stream->params->coefs);
     sndStreamARAMUpdate(stream->sndId, 0, stream->samples >> 1, 0, 0);
     stream->unkB4 = TRUE;
+#ifndef __MWERKS__
+    /* PC port mixer: music (snd/stream/) or sound effect (snd/stream_se/) */
+    pc_snd_stream_file(stream->sndId, stream->params->fileName);
+#endif
     if (sndStreamActivate(stream->sndId))
     {
         stream->state = 4;

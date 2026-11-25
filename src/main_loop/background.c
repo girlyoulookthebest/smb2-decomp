@@ -1380,6 +1380,9 @@ void g_draw_bg_model_shadows(void)
             req.pos = center;
             req.radius = radius;
             req.tex = lbl_1_data_30FC8;
+#ifndef __MWERKS__
+            req.obj = group;  /* PC: never set on GC (stack garbage); HFR tags shadows by their caster */
+#endif
             if (fn_1_709A8(group, &req) == 0)
             {
                 group = group->next;
@@ -1496,6 +1499,7 @@ int fn_1_709A8(struct BgShadowGroup *group, struct ShadowCastReq *req)
         white.g = 0xFF;
         white.b = 0xFF;
         GXSetTevKColor_cached(0, white);
+        HFR_TAG(HFR_K_SHADOW, HFR_PTR_ID(group));  /* PC HFR: this group's silhouette */
         models = group->models;
         for (i = group->count; i > 0; i--, models++)
         {
@@ -1510,6 +1514,7 @@ int fn_1_709A8(struct BgShadowGroup *group, struct ShadowCastReq *req)
             load_gx_pos_nrm_mtx(mtxa->mtxA, 0);
             avdisp_draw_model_unculled_sort_never(model->model);
         }
+        HFR_UNTAG();
     }
     mtxa_pop();
     data = GXGetTexObjData(group->tex);

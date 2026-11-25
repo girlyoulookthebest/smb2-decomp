@@ -4362,18 +4362,20 @@ u32 lbl_1_data_69E9C[2] =
     0x010A0204, 0x0806FF00,
 };
 
-char *lbl_1_data_69EB0[10] =
+/* whale LOD 1 ApePartEntry (g_component_defs[14][1]): a u32 record like the
+ * other part lists, so the x64 build keeps its 0x28-byte layout */
+u32 lbl_1_data_69EB0[10] =
 {
-    NULL,
-    NULL,
-    "WHALE_SKL",
-    (char *)lbl_1_data_69E9C,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
+    0x00000000,
+    0x00000000,
+    PC_A32("WHALE_SKL"),
+    PC_A32(lbl_1_data_69E9C),
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x00000000,
+    0x00000000,
 };
 
 u32 lbl_1_data_69ED8[5] =

@@ -265,6 +265,12 @@ s16 g_SoftStreamStart_with_some_defaults_2(int track);
 
 u32 sndFXStartParaInfo(u16 fid, u8 vol, u8 pan, u8 studio, SND_PARAMETER_INFO *paraInfo);
 int g_check_flag_related_to_pausing(void);
+#ifndef __MWERKS__
+/* PC port mixer (pc_port src/game/shim/pc_sound_cat.c): the category (sound
+ * effect / voice / timer) of the next sndFXStartParaInfo, from this cue's
+ * entry in the sound table */
+void pc_snd_fx_cue(int index);
+#endif
 
 /* A keyframe of a Hermite curve, as evaluated by fn_1_D2550. */
 struct Keyframe
@@ -908,6 +914,9 @@ void g_smth_calls_sndFXStartParaInfo(struct SoundParaReq *req)
     info.numPara = n;
     info.paraArray = params;
     finalVol = volume * g_smth_called_by_event_tick_sound_1(req->playerId, req->soundId);
+#ifndef __MWERKS__
+    pc_snd_fx_cue(req->unk0);
+#endif
     g_something_with_sound5[req->playerId][req->soundId] =
         sndFXStartParaInfo(fxId, finalVol, req->pan + 0x40, 0, &info);
     lbl_1_bss_21B90[req->playerId][req->soundId] = volume;

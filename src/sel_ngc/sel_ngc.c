@@ -6920,6 +6920,16 @@ void menu_option_screen_tick(void) {
 #undef fn_3_20A28
 #endif
 
+#ifndef __MWERKS__
+/* PC port: the Sound page also holds the sound mixer
+ * (pc_port/src/game/shim/pc_settings_menu.c). */
+void pc_sound_page_create(void);
+void pc_sound_page_tick(void);
+void pc_sound_page_destroy(void);
+#define fn_3_23DE4 pc_sound_page_create
+#define fn_3_23EA8 pc_sound_page_tick
+#define fn_3_242B4 pc_sound_page_destroy
+#endif
 void fn_3_1119C(void) {
     if (((s32) g_currently_visible_menu_screen.unkC != 0) || ((s32) g_currently_visible_menu_screen.unk18 != 0)) {
         fn_3_23DE4();
@@ -6932,6 +6942,11 @@ void fn_3_1119C(void) {
     }
     fn_3_23EA8();
 }
+#ifndef __MWERKS__
+#undef fn_3_23DE4
+#undef fn_3_23EA8
+#undef fn_3_242B4
+#endif
 
 void g_handle_starting_monkeys_count(s32 arg0, s32 arg1) {
     char buf[0x100];

@@ -1528,7 +1528,18 @@ void g_ape_anim_body(struct Ape *ape)
                 ape->unkB0 = 100.0f * out2.t;
                 if (ape->charaId == 13 && ape_eye_timer != g_font_char_var_3)
                 {
+#ifdef __MWERKS__
                     lbl_1_bss_D4D38 = (lbl_1_bss_D4D38 + 1) % ape_eye_frame_count;
+#else
+                    /* ape_eye_frame_count is 0 until the robot's eye part is
+                     * first drawn (it is set in the draw, after this tick):
+                     * AUTHOR_5 step 5 animates it before any draw. x86 traps
+                     * on % 0; the GC's divw/mullw/subf sequence yields the
+                     * dividend, so do the same. */
+                    lbl_1_bss_D4D38 = ape_eye_frame_count != 0
+                        ? (lbl_1_bss_D4D38 + 1) % ape_eye_frame_count
+                        : lbl_1_bss_D4D38 + 1;
+#endif
                     ape_eye_timer = g_font_char_var_3;
                 }
             }
