@@ -9,6 +9,8 @@ import tempfile
 
 def main():
     unit, symbol = sys.argv[1], sys.argv[2]
+    if not unit.startswith("main/") and unit.startswith("dol/"):
+        unit = "main/" + unit
     show_all = "--all" in sys.argv
     with tempfile.NamedTemporaryFile(suffix=".json") as out:
         subprocess.run(["build/tools/objdiff-cli", "diff", "-p", ".", "-u", unit, "-o", out.name,

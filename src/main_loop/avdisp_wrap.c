@@ -72,7 +72,13 @@ void fn_80066A58(int);
 u32 fn_80066A58(u32);
 #endif
 void fn_80069860(float alpha);
+#ifdef __MWERKS__
 void fn_80069AC0(u32);
+#define PC_CB_ARG(x) (x)
+#else
+#define PC_CB_ARG(x) ((void *)(uintptr_t)(x))
+void *fn_80069AC0(void *func);
+#endif
 void fn_80069AD0(int);
 void avdisp_set_post_mult_color(float r, float g, float b, float a);
 void avdisp_set_post_add_color(float r, float g, float b, float a);
@@ -459,11 +465,21 @@ void *g_yet_another_unk_draw_func(void *a)
 }
 #endif
 
+#ifdef __MWERKS__
 void fn_1_10A69C(u32 a)
 {
     s_state.unk3C = a;
     fn_80069AC0(a);
 }
+#else
+/* returns the previous custom material callback (fn_80069AC0's result, left
+ * in r3 on GC); bg_whale, shadow_tex, rend_efc_* restore it with it */
+void *fn_1_10A69C(void *a)
+{
+    s_state.unk3C = (u32)(uintptr_t)a;
+    return fn_80069AC0(a);
+}
+#endif
 
 void fn_1_10A6C8(struct AvdispState *st)
 {
@@ -489,7 +505,7 @@ void fn_1_10A75C(struct AvdispState *st)
     avdisp_set_post_add_color(st->postAddR, st->postAddG, st->postAddB, st->postAddA);
     GXSetZMode_cached((u8)st->zCompareEnable, st->zCompareFunc, (u8)st->zUpdateEnable);
     fn_80066A58(st->unk38);
-    fn_80069AC0(st->unk3C);
+    fn_80069AC0(PC_CB_ARG(st->unk3C));
     fn_80069AD0(st->unk27);
     if (st->unk3C == 0)
     {
@@ -513,7 +529,7 @@ void g_avdisp_reset_alpha_and_bound_sphere_scale(void)
 void fn_1_10A864(void)
 {
     fn_80066A58(s_state.unk38);
-    fn_80069AC0(s_state.unk3C);
+    fn_80069AC0(PC_CB_ARG(s_state.unk3C));
     avdisp_set_post_mult_color(s_state.postMultR, s_state.postMultG, s_state.postMultB, s_state.postMultA);
     avdisp_set_post_add_color(s_state.postAddR, s_state.postAddG, s_state.postAddB, s_state.postAddA);
     fn_80069AD0(s_state.unk27);

@@ -266,6 +266,44 @@ def DolphinLib(lib_name: str, objects: List[Object]) -> Dict[str, Any]:
     }
 
 
+# ---- main.dol helpers ----
+# Sega DOL code: same compiler as the RELs (GC/1.3.2 -O1,p reproduces GXSetCullMode_cached), but the DOL
+# uses small data (@sda21), so no "-sdata 0 -sdata2 0".
+cflags_dol = [
+    *[flag for flag in cflags_rel if flag not in ("-sdata 0", "-sdata2 0")],
+]
+
+
+cflags_dol_o4 = [flag if flag != "-O1,p" else "-O4,p" for flag in cflags_dol]
+
+
+def DolGame(lib_name: str, objects: List[Object]) -> Dict[str, Any]:
+    return {
+        "lib": lib_name,
+        "mw_version": "GC/1.3.2",
+        "cflags": cflags_dol,
+        "progress_category": "game",
+        "objects": objects,
+    }
+
+
+# Dolphin SDK, MusyX and CRI middleware look 1.2.5-era (prologue style).
+def DolSdk(lib_name: str, objects: List[Object]) -> Dict[str, Any]:
+    return DolphinLib(lib_name, objects)
+
+
+# Metrowerks Runtime / MSL / MetroTRK / amc stubs.
+def DolRuntime(lib_name: str, objects: List[Object]) -> Dict[str, Any]:
+    return {
+        "lib": lib_name,
+        "mw_version": config.linker_version,
+        "cflags": cflags_runtime,
+        "progress_category": "sdk",
+        "objects": objects,
+    }
+# ---- end of main.dol helpers ----
+
+
 # Helper function for REL script objects
 def Rel(lib_name: str, objects: List[Object]) -> Dict[str, Any]:
     return {
@@ -290,16 +328,352 @@ def MatchingFor(*versions):
 config.warn_missing_config = True
 config.warn_missing_source = False
 config.libs = [
-    {
-        "lib": "Runtime.PPCEABI.H",
-        "mw_version": config.linker_version,
-        "cflags": cflags_runtime,
-        "progress_category": "sdk",  # str | List[str]
-        "objects": [
-            Object(NonMatching, "Runtime.PPCEABI.H/global_destructor_chain.c"),
-            Object(NonMatching, "Runtime.PPCEABI.H/__init_cpp_exceptions.cpp"),
+    # ---- main.dol (units from config/GM2E8P/splits.txt, in link order) ----
+    DolGame(
+        "dol",
+        [
+            Object(NonMatching, "dol/main.c"),
+            Object(Matching, "dol/gxcache.c"),
+            Object(NonMatching, "dol/gx_misc.c"),
+            Object(NonMatching, "dol/input.c"),
+            Object(NonMatching, "dol/font_sys.c"),
+            Object(NonMatching, "dol/memcpy_handler.c"),
+            Object(NonMatching, "dol/prog.c"),
+            Object(NonMatching, "dol/splash.c"),
+            Object(NonMatching, "dol/mathutil.s"),
+            # the save-file CRC is built at -O4,p (the loop hoists the table address)
+            Object(Matching, "dol/checksum.c", cflags=cflags_dol_o4),
+            Object(NonMatching, "dol/avsystem.c"),
+            Object(NonMatching, "dol/avload.c", cflags=cflags_dol_o4),
+            Object(NonMatching, "dol/gxutil.c", cflags=cflags_dol_o4),
+            Object(NonMatching, "dol/avdisp.c", cflags=cflags_dol_o4),
+            Object(NonMatching, "dol/memcpy_lc.c"),
         ],
-    },
+    ),
+    DolSdk(
+        "dolphin/base",
+        [
+            Object(NonMatching, "dolphin/base/PPCArch.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/os",
+        [
+            Object(NonMatching, "dolphin/os/OS.c"),
+            Object(NonMatching, "dolphin/os/OSAlarm.c"),
+            Object(NonMatching, "dolphin/os/OSAlloc.c"),
+            Object(NonMatching, "dolphin/os/OSArena.c"),
+            Object(NonMatching, "dolphin/os/OSAudioSystem.c"),
+            Object(NonMatching, "dolphin/os/OSCache.c"),
+            Object(NonMatching, "dolphin/os/OSContext.c"),
+            Object(NonMatching, "dolphin/os/OSError.c"),
+            Object(NonMatching, "dolphin/os/OSFont.c"),
+            Object(NonMatching, "dolphin/os/OSInterrupt.c"),
+            Object(NonMatching, "dolphin/os/OSLink.c"),
+            Object(NonMatching, "dolphin/os/OSMemory.c"),
+            Object(NonMatching, "dolphin/os/OSMutex.c"),
+            Object(NonMatching, "dolphin/os/OSReboot.c"),
+            Object(NonMatching, "dolphin/os/OSReset.c"),
+            Object(NonMatching, "dolphin/os/OSResetSW.c"),
+            Object(NonMatching, "dolphin/os/OSRtc.c"),
+            Object(NonMatching, "dolphin/os/OSSync.c"),
+            Object(NonMatching, "dolphin/os/OSThread.c"),
+            Object(NonMatching, "dolphin/os/OSTime.c"),
+            Object(NonMatching, "dolphin/os/__start.c"),
+            Object(NonMatching, "dolphin/os/__ppc_eabi_init.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/si",
+        [
+            Object(NonMatching, "dolphin/si/SIBios.c"),
+            Object(NonMatching, "dolphin/si/SISamplingRate.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/exi",
+        [
+            Object(NonMatching, "dolphin/exi/EXIBios.c"),
+            Object(NonMatching, "dolphin/exi/EXIUart.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/db",
+        [
+            Object(NonMatching, "dolphin/db/db.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/mtx",
+        [
+            Object(NonMatching, "dolphin/mtx/mtx.c"),
+            Object(NonMatching, "dolphin/mtx/mtx44.c"),
+            Object(NonMatching, "dolphin/mtx/vec.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/dvd",
+        [
+            Object(NonMatching, "dolphin/dvd/dvdlow.c"),
+            Object(NonMatching, "dolphin/dvd/dvdfs.c"),
+            Object(NonMatching, "dolphin/dvd/dvd.c"),
+            Object(NonMatching, "dolphin/dvd/dvdqueue.c"),
+            Object(NonMatching, "dolphin/dvd/dvderror.c"),
+            Object(NonMatching, "dolphin/dvd/fstload.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/vi",
+        [
+            Object(NonMatching, "dolphin/vi/vi.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/pad",
+        [
+            Object(NonMatching, "dolphin/pad/Pad.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/ai",
+        [
+            Object(NonMatching, "dolphin/ai/ai.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/ar",
+        [
+            Object(NonMatching, "dolphin/ar/ar.c"),
+            Object(NonMatching, "dolphin/ar/arq.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/ax",
+        [
+            Object(NonMatching, "dolphin/ax/ax.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/dsp",
+        [
+            Object(NonMatching, "dolphin/dsp/dsp.c"),
+            Object(NonMatching, "dolphin/dsp/dsp_debug.c"),
+            Object(NonMatching, "dolphin/dsp/dsp_task.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/dtk",
+        [
+            Object(NonMatching, "dolphin/dtk/dtk.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/card",
+        [
+            Object(NonMatching, "dolphin/card/CARDBios.c"),
+            Object(NonMatching, "dolphin/card/CARDUnlock.c"),
+            Object(NonMatching, "dolphin/card/CARDRdwr.c"),
+            Object(NonMatching, "dolphin/card/CARDBlock.c"),
+            Object(NonMatching, "dolphin/card/CARDDir.c"),
+            Object(NonMatching, "dolphin/card/CARDCheck.c"),
+            Object(NonMatching, "dolphin/card/CARDMount.c"),
+            Object(NonMatching, "dolphin/card/CARDFormat.c"),
+            Object(NonMatching, "dolphin/card/CARDOpen.c"),
+            Object(NonMatching, "dolphin/card/CARDCreate.c"),
+            Object(NonMatching, "dolphin/card/CARDRead.c"),
+            Object(NonMatching, "dolphin/card/CARDWrite.c"),
+            Object(NonMatching, "dolphin/card/CARDDelete.c"),
+            Object(NonMatching, "dolphin/card/CARDStat.c"),
+            Object(NonMatching, "dolphin/card/CARDRename.c"),
+            Object(NonMatching, "dolphin/card/CARDNet.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/gx",
+        [
+            Object(NonMatching, "dolphin/gx/GXInit.c"),
+            Object(NonMatching, "dolphin/gx/GXFifo.c"),
+            Object(NonMatching, "dolphin/gx/GXAttr.c"),
+            Object(NonMatching, "dolphin/gx/GXMisc.c"),
+            Object(NonMatching, "dolphin/gx/GXGeometry.c"),
+            Object(NonMatching, "dolphin/gx/GXFrameBuf.c"),
+            Object(NonMatching, "dolphin/gx/GXLight.c"),
+            Object(NonMatching, "dolphin/gx/GXTexture.c"),
+            Object(NonMatching, "dolphin/gx/GXBump.c"),
+            Object(NonMatching, "dolphin/gx/GXTev.c"),
+            Object(NonMatching, "dolphin/gx/GXPixel.c"),
+            Object(NonMatching, "dolphin/gx/GXDraw.c"),
+            Object(NonMatching, "dolphin/gx/GXStubs.c"),
+            Object(NonMatching, "dolphin/gx/GXDisplayList.c"),
+            Object(NonMatching, "dolphin/gx/GXTransform.c"),
+            Object(NonMatching, "dolphin/gx/GXPerf.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/arc",
+        [
+            Object(NonMatching, "dolphin/arc/arc.c"),
+        ],
+    ),
+    DolSdk(
+        "dolphin/perf",
+        [
+            Object(NonMatching, "dolphin/perf/perf.c"),
+            Object(NonMatching, "dolphin/perf/perfdraw.c"),
+        ],
+    ),
+    DolSdk(
+        "musyx",
+        [
+            Object(NonMatching, "musyx/seq.c"),
+            Object(NonMatching, "musyx/synth.c"),
+            Object(NonMatching, "musyx/seq_api.c"),
+            Object(NonMatching, "musyx/snd_synthapi.c"),
+            Object(NonMatching, "musyx/stream.c"),
+            Object(NonMatching, "musyx/synthdata.c"),
+            Object(NonMatching, "musyx/synthmacros.c"),
+            Object(NonMatching, "musyx/synthvoice.c"),
+            Object(NonMatching, "musyx/synth_ac.c"),
+            Object(NonMatching, "musyx/synth_adsr.c"),
+            Object(NonMatching, "musyx/s_data.c"),
+            Object(NonMatching, "musyx/hw_dspctrl.c"),
+            Object(NonMatching, "musyx/hw_volconv.c"),
+            Object(NonMatching, "musyx/snd3d.c"),
+            Object(NonMatching, "musyx/snd_init.c"),
+            Object(NonMatching, "musyx/snd_math.c"),
+            Object(NonMatching, "musyx/snd_midictrl.c"),
+            Object(NonMatching, "musyx/snd_service.c"),
+            Object(NonMatching, "musyx/HARDWARE.c"),
+            Object(NonMatching, "musyx/hw_aramdma.c"),
+            Object(NonMatching, "musyx/hw_dolphin.c"),
+            Object(NonMatching, "musyx/hw_memory.c"),
+            Object(NonMatching, "musyx/reverb_fx.c"),
+            Object(NonMatching, "musyx/reverb.c"),
+            Object(NonMatching, "musyx/chorus_fx.c"),
+        ],
+    ),
+    DolSdk(
+        "cri",
+        [
+            Object(NonMatching, "cri/cri.c"),
+        ],
+    ),
+    DolRuntime(
+        "Runtime.PPCEABI.H",
+        [
+            Object(NonMatching, "Runtime.PPCEABI.H/__va_arg.c"),
+            Object(NonMatching, "Runtime.PPCEABI.H/global_destructor_chain.c"),
+            Object(NonMatching, "Runtime.PPCEABI.H/runtime.c"),
+            Object(NonMatching, "Runtime.PPCEABI.H/__init_cpp_exceptions.cpp"),
+            Object(NonMatching, "Runtime.PPCEABI.H/Gecko_ExceptionPPC.cp"),
+            Object(NonMatching, "Runtime.PPCEABI.H/__mem.c"),
+        ],
+    ),
+    DolRuntime(
+        "MSL_C.PPCEABI.bare.H",
+        [
+            Object(NonMatching, "MSL_C/abort_exit.c"),
+            Object(NonMatching, "MSL_C/alloc.c"),
+            Object(NonMatching, "MSL_C/ansi_files.c"),
+            Object(NonMatching, "MSL_C/ansi_fp.c"),
+            Object(NonMatching, "MSL_C/buffer_io.c"),
+            Object(NonMatching, "MSL_C/char_io.c"),
+            Object(NonMatching, "MSL_C/ctype.c"),
+            Object(NonMatching, "MSL_C/direct_io.c"),
+            Object(NonMatching, "MSL_C/file_io.c"),
+            Object(NonMatching, "MSL_C/file_pos.c"),
+            Object(NonMatching, "MSL_C/locale.c"),
+            Object(NonMatching, "MSL_C/mbstring.c"),
+            Object(NonMatching, "MSL_C/mem.c"),
+            Object(NonMatching, "MSL_C/mem_funcs.c"),
+            Object(NonMatching, "MSL_C/misc_io.c"),
+            Object(NonMatching, "MSL_C/printf.c"),
+            Object(NonMatching, "MSL_C/qsort.c"),
+            Object(NonMatching, "MSL_C/rand.c"),
+            Object(NonMatching, "MSL_C/scanf.c"),
+            Object(NonMatching, "MSL_C/string.c"),
+            Object(NonMatching, "MSL_C/strtold.c"),
+            Object(NonMatching, "MSL_C/strtoul.c"),
+            Object(NonMatching, "MSL_C/uart_console_io.c"),
+            Object(NonMatching, "MSL_C/wchar_io.c"),
+        ],
+    ),
+    DolRuntime(
+        "MSL_C.PPCEABI.bare.H/math",
+        [
+            Object(NonMatching, "MSL_C/math/e_acos.c"),
+            Object(NonMatching, "MSL_C/math/e_asin.c"),
+            Object(NonMatching, "MSL_C/math/e_pow.c"),
+            Object(NonMatching, "MSL_C/math/e_rem_pio2.c"),
+            Object(NonMatching, "MSL_C/math/k_cos.c"),
+            Object(NonMatching, "MSL_C/math/k_rem_pio2.c"),
+            Object(NonMatching, "MSL_C/math/k_sin.c"),
+            Object(NonMatching, "MSL_C/math/k_tan.c"),
+            Object(NonMatching, "MSL_C/math/s_atan.c"),
+            Object(NonMatching, "MSL_C/math/s_copysign.c"),
+            Object(NonMatching, "MSL_C/math/s_cos.c"),
+            Object(NonMatching, "MSL_C/math/s_floor.c"),
+            Object(NonMatching, "MSL_C/math/s_frexp.c"),
+            Object(NonMatching, "MSL_C/math/s_ldexp.c"),
+            Object(NonMatching, "MSL_C/math/s_modf.c"),
+            Object(NonMatching, "MSL_C/math/s_scalbn.c"),
+            Object(NonMatching, "MSL_C/math/s_sin.c"),
+            Object(NonMatching, "MSL_C/math/s_tan.c"),
+            Object(NonMatching, "MSL_C/math/w_acos.c"),
+            Object(NonMatching, "MSL_C/math/w_atan2.c"),
+            Object(NonMatching, "MSL_C/math/w_pow.c"),
+            Object(NonMatching, "MSL_C/math/math_ppc.c"),
+        ],
+    ),
+    DolRuntime(
+        "TRK_MINNOW_DOLPHIN",
+        [
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/mainloop.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/nubevent.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/nubinit.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/msg.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/msgbuf.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/serpoll.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/usr_put.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/dispatch.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/msghndlr.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/support.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/mutex_TRK.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/notify.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/flush_cache.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/mem_TRK.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/targimpl.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/__exception.s"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/targsupp.s"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/dolphin_trk.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/mpc_7xx_603e.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/main_TRK.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/dolphin_trk_glue.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/targcont.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/target_options.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/mslsupp.c"),
+            Object(NonMatching, "TRK_MINNOW_DOLPHIN/trk_misc.c"),
+        ],
+    ),
+    DolRuntime(
+        "amcstubs",
+        [
+            Object(NonMatching, "amcstubs/AmcExi2Stubs.c"),
+        ],
+    ),
+    DolRuntime(
+        "odemustubs",
+        [
+            Object(NonMatching, "odemustubs/odemustubs.c"),
+        ],
+    ),
+    DolRuntime(
+        "amcnotstub",
+        [
+            Object(NonMatching, "amcnotstub/amcnotstub.c"),
+        ],
+    ),
+    # ---- end of main.dol ----
     Rel(
         "main_loop",
         [
@@ -520,6 +894,18 @@ config.libs = [
             Object(Matching, "rel_mini_bowling/bowling_6.c"),
             Object(Matching, "rel_mini_bowling/bowling_7.c"),
             Object(Matching, "rel_mini_bowling/bowling_8.c"),
+        ],
+    ),
+    Rel(
+        "rel_mini_billiards",
+        [
+            Object(Matching, "billiards/billiards.c", mw_version="GC/1.3.2r"),
+            Object(Matching, "billiards/billiards_1.c", mw_version="GC/1.3.2r"),
+            Object(Matching, "billiards/billiards_2.c"),
+            Object(Matching, "billiards/billiards_3.c"),
+            Object(Matching, "billiards/billiards_4.c"),
+            Object(Matching, "billiards/billiards_5.c", mw_version="GC/1.3.2r"),
+            Object(Matching, "billiards/billiards_6.c"),
         ],
     ),
     Rel(
