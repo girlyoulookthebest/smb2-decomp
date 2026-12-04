@@ -442,3 +442,34 @@ code (`GXCallDisplayList`, `GXSetVtxDesc`, `GXClearVtxDesc`, `GXSetVtxAttrFmt` a
   against Dolphin screenshots where section 7 predicts a visible change.
 * GC build `dtk shasum -c` 21/21 at every step (all PC code under `#ifndef __MWERKS__`).
 
+
+### 8.4 Phase 1 (branch dolswap1): compiled into the port
+
+`checksum.c`, `gxcache.c`, `gxutil.c` and `avload.c` are compiled into the port (explicit
+`GAME_SOURCES` entries); avdisp.c is not. PC-only hooks (all `#ifndef __MWERKS__`, GC 21/21):
+
+* gxcache.c: the cache is a host static (`s_pcGxCache`, 0xCA0); `fn_800694F4` clears it and
+  pc_port main.c runs `gxutil_init` + `fn_800694F4` before the REL (the DOL init order). Setters
+  skipped because nothing changed still call `pc_gx_tev_touch` (TEV/channel setters: keeps the
+  GXFX shader-path selection) and `pc_gx_texmap_refresh` (texture loads: re-binds the map's last
+  object for EFB copies / re-inited records). `pc_gxcache_forget_tev` marks the TEV, swap,
+  indirect, texgen and channel entries unknown; gx_core's `gxfx_leave` (run per avdisp-shim shape
+  and at frame start) calls it because it resets that state behind the cache.
+* gxutil.c: BP writes (fog select 0xF1, fog colour 0xF2) go to `pc_gx_fifo_u8/u32` (gx_core
+  decodes them); `fn_80066520` takes the colour by value on PC (MWCC passes it by reference); the
+  two asm matrix uploads stay in avdisp_shim.c (they shadow the slot matrices for the stitching
+  path).
+* avload.c: DPTR fields; `pc_swap_gma` / `pc_swap_tpl` / `pc_swap_gma_model` right after the read;
+  `os_free_to_heap_wrapper` (and the REL's `free_from_current_heap`) free to the owning heap.
+  The avsystem function-pointer table and its setters are `pc_port avsystem_pc.c` (avsystem.c is
+  not decompiled). `g_init_gma` / `g_init_gma_model_materials` are still the stand-ins
+  (endian_gma.c / avdisp_shim.c); `fn_80066C98` is a verbatim copy in avdisp_shim.c (A2 fixed:
+  the guest monkeys of the futsal stadium get their `*_rep.tpl` colours, as in Dolphin).
+* G1 is now the original behaviour (fog stays off for unchanged parameters until raster_state(1)).
+
+For phase 2: delete `fn_80066C98`, `fn_80066C40` (Billiards blend nibbles), the texture/matrix
+helpers and `g_init_gma*` from the shim; move `load_gx_pos_nrm_mtx` /
+`g_smth_with_gpu_and_locked_cache_mtx` into gxutil.c C versions; once the original avdisp issues
+its own cached setters, `gxfx_leave`'s resets and `pc_gxcache_forget_tev` must go (they defeat the
+cache across shapes); `set_cull_mode_hw` writes `current_gx_settings->cullMode` and genMode
+(BP 0x00) - extend the gx_core BP decoder; `GXInitTexObjData` exists in gx_core.

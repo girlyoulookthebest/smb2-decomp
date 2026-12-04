@@ -181,7 +181,30 @@ struct GXCache
     /*0xC90*/ u8 fillerC90[0xCA0 - 0xC90];
 };
 
-struct GXCache *current_gx_settings;
+#ifdef __MWERKS__
+struct GXCache *current_gx_settings;  /* points into the locked cache (set by the DOL init) */
+#define PC_SKIPPED(call)
+#else
+/* PC port: host memory instead of the locked cache.  The hooks below keep the
+ * cache semantics of the original and only add PC work:
+ *  - PC_SKIPPED(): when a setter is skipped because the cached value is
+ *    unchanged, the port's GX emulation is still told that the game
+ *    configured TEV (pc_gx_tev_touch: which shader path it draws with),
+ *    and a skipped texture load re-binds what the texmap holds
+ *    (pc_gx_texmap_refresh: EFB copies and re-inited textures) - no GX state
+ *    is changed by either;
+ *  - pc_gxcache_forget_tev(): gx_core resets parts of its TEV state behind
+ *    the cache for the hand-written avdisp (gxfx_leave); those entries are
+ *    marked unknown so the next cached setter is issued. */
+static struct GXCache s_pcGxCache;
+struct GXCache *current_gx_settings = &s_pcGxCache;
+typedef char pc_gxcache_size_check[sizeof(struct GXCache) == 0xCA0 ? 1 : -1];
+typedef char pc_gxtexobj_size_check[sizeof(GXTexObj) == 0x20 ? 1 : -1];
+#define PC_SKIPPED(call) else { call; }
+void pc_gx_tev_touch(void);
+void pc_gx_texmap_refresh(int id);
+
+#endif
 
 void *memset(void *dst, int c, u32 n);
 int memcmp(const void *a, const void *b, u32 n);
@@ -348,6 +371,7 @@ void GXSetTevColorIn_cached(int stage, int a, int b, int c, int d)
         in->c = c;
         in->d = d;
     }
+    PC_SKIPPED(pc_gx_tev_touch())
 }
 
 void GXSetTevAlphaIn_cached(int stage, int a, int b, int c, int d)
@@ -362,6 +386,7 @@ void GXSetTevAlphaIn_cached(int stage, int a, int b, int c, int d)
         in->c = c;
         in->d = d;
     }
+    PC_SKIPPED(pc_gx_tev_touch())
 }
 
 void GXSetTevColorOp_cached(int stage, int op, int bias, int scale, u8 clamp, int out_reg)
@@ -377,6 +402,7 @@ void GXSetTevColorOp_cached(int stage, int op, int bias, int scale, u8 clamp, in
         o->clamp = clamp;
         o->reg = out_reg;
     }
+    PC_SKIPPED(pc_gx_tev_touch())
 }
 
 void GXSetTevAlphaOp_cached(int stage, int op, int bias, int scale, u8 clamp, int out_reg)
@@ -392,6 +418,7 @@ void GXSetTevAlphaOp_cached(int stage, int op, int bias, int scale, u8 clamp, in
         o->clamp = clamp;
         o->reg = out_reg;
     }
+    PC_SKIPPED(pc_gx_tev_touch())
 }
 
 /* GXSetTevOp() equivalent built from the cached setters. */
@@ -454,6 +481,7 @@ void g_GXSetTevOrder_wrapper(int stage, int coord, int map, int color)
             o->texSize.width = 0;
             o->texSize.height = 0;
         }
+        PC_SKIPPED(pc_gx_tev_touch())
     }
     else
     {
@@ -469,6 +497,7 @@ void g_GXSetTevOrder_wrapper(int stage, int coord, int map, int color)
             o->texSize.width = t->size.width;
             o->texSize.height = t->size.height;
         }
+        PC_SKIPPED(pc_gx_tev_touch())
     }
 }
 
@@ -524,6 +553,7 @@ void GXLoadTexObj_cached(GXTexObj *obj, int id)
         GXLoadTexObj(obj, id);
         memcpy2(t, obj, sizeof(GXTexObj));
     }
+    PC_SKIPPED(pc_gx_texmap_refresh(id))
 }
 
 /* GXSetProjection() through the game's own projection hook. */
@@ -824,6 +854,7 @@ void opti_GXSetChanCtrl(int chan, u8 enable, int amb_src, int mat_src, u32 light
         c->diff_fn = diff_fn;
         c->attn_fn = attn_fn;
     }
+    PC_SKIPPED(pc_gx_tev_touch())
 }
 #pragma pop
 
@@ -845,3 +876,22 @@ void g_read_something_from_prev_GX_settings(u8 *compareEnable, int *func, u8 *up
     *func = current_gx_settings->compareFunc;
     *updateEnable = current_gx_settings->updateEnable;
 }
+
+#ifndef __MWERKS__
+void pc_gxcache_forget_tev(void)
+{
+    struct GXCache *c = current_gx_settings;
+
+    memset(c->swapModeSel, 0xFF, sizeof(c->swapModeSel));
+    memset(c->colorInputs, 0xFF, (u8 *)&c->kColorSels - (u8 *)c->colorInputs);
+    c->numTevStages = 0xFF;
+    c->numIndStages = 0xFF;
+    memset(c->indTexOrders, 0xFF, sizeof(c->indTexOrders));
+    memset(c->indTexMtxs, 0xFF, sizeof(c->indTexMtxs));
+    memset(c->tevIndirects, 0xFF, sizeof(c->tevIndirects));
+    memset(c->texCoordGens, 0xFF, sizeof(c->texCoordGens));
+    c->numTexGens = 0xFF;
+    c->numChans = 0xFF;
+    memset(c->chanCtrls, 0xFF, sizeof(c->chanCtrls));
+}
+#endif

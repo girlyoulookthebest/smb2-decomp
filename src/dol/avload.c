@@ -17,6 +17,9 @@ typedef struct
     u8 dummy[0x40];
 } DVDFileInfo;
 
+/* Pointer fields of the disc/heap-image structs are DPTR (4-byte on the x64
+ * PC build, docs/x64.md; empty on GC). */
+
 struct TPLTextureHeader
 {
     /*0x00*/ u32 format;
@@ -30,8 +33,8 @@ struct TPLTextureHeader
 struct TPL
 {
     /*0x00*/ int numTextures;
-    /*0x04*/ struct TPLTextureHeader *texHeaders;
-    /*0x08*/ u8 *fileData;
+    /*0x04*/ struct TPLTextureHeader * DPTR texHeaders;
+    /*0x08*/ u8 * DPTR fileData;
     /*0x0C*/ u32 flags;
 };
 
@@ -41,29 +44,29 @@ struct GMATevLayer
     /*0x04*/ u16 texIndex;
     /*0x06*/ s8 lodBias;
     /*0x07*/ u8 maxAniso;
-    /*0x08*/ GXTexObj *texObj;
+    /*0x08*/ GXTexObj * DPTR texObj;
     /*0x0C*/ u8 fillerC[0x14 - 0xC];
-    /*0x14*/ void *imagePtr;
+    /*0x14*/ void * DPTR imagePtr;
 };
 
 struct GMAModel
 {
     /*0x00*/ u8 filler0[0x24];
-    /*0x24*/ GXTexObj *texObjs;
+    /*0x24*/ GXTexObj * DPTR texObjs;
 };
 
 struct GMAModelEntry
 {
-    struct GMAModel *model;
-    char *name;
+    struct GMAModel * DPTR model;
+    char * DPTR name;
 };
 
 struct GMA
 {
     /*0x00*/ int numModels;
-    /*0x04*/ u8 *modelsBase;
-    /*0x08*/ struct GMAModelEntry *modelEntries;
-    /*0x0C*/ char *namesBase;
+    /*0x04*/ u8 * DPTR modelsBase;
+    /*0x08*/ struct GMAModelEntry * DPTR modelEntries;
+    /*0x0C*/ char * DPTR namesBase;
     /*0x10*/ u32 flags;
 };
 
@@ -94,6 +97,14 @@ GXTexObj *g_init_gma_model_materials(struct GMAModel *model, struct TPL *tpl, GX
 void g_init_gma(struct GMA *gma, void *data, struct TPL *tpl);
 void g_panic_in_avload(char *fmt, char *name);
 
+#ifndef __MWERKS__
+/* PC port: GMA/TPL files are big-endian on disc; the headers are swapped right
+ * after the read (pc_port endian_gma.c / endian_fix.c). */
+void pc_swap_gma(void *gmaFileData);
+void pc_swap_gma_model(void *modelData);
+void pc_swap_tpl(void *tplFileData);
+#endif
+
 struct GMA *g_load_raw_gma(char *name, struct TPL *tpl)
 {
     struct GMA *gma;
@@ -108,6 +119,9 @@ struct GMA *g_load_raw_gma(char *name, struct TPL *tpl)
     if (gma == NULL)
         g_panic_in_avload("alloc: <%s> not enough memory.", name);
     g_read_file_with_dvd_prio2_func_ptr(info, gma, size, 0);
+#ifndef __MWERKS__
+    pc_swap_gma_model(gma);
+#endif
     g_some_dvd_close_func_ptr(info);
     g_some_empty_function_func_ptr(info);
     if (*(u32 *)gma != 0x47434D46)  /* 'GCMF' */
@@ -135,6 +149,9 @@ struct GMA *g_load_gma(char *name, struct TPL *tpl)
         g_panic_in_avload("alloc: <%s> not enough memory.", name);
     data = (u8 *)gma + 0x20;
     g_read_file_with_dvd_prio2_func_ptr(info, data, size, 0);
+#ifndef __MWERKS__
+    pc_swap_gma(data);
+#endif
     g_some_dvd_close_func_ptr(info);
     g_some_empty_function_func_ptr(info);
     g_init_gma(gma, data, tpl);
@@ -188,8 +205,11 @@ struct TPL *g_load_tpl(char *name)
     tpl = os_alloc_from_heap_func_ptr(((size + 0x1F) & ~0x1F) + 0x20);
     if (tpl == NULL)
         g_panic_in_avload("alloc: tex:<%s> not enough memory.", name);
-    data = (u8 *)(((u32)tpl + 0x3F) & ~0x1F);
+    data = (u8 *)(((uptr)tpl + 0x3F) & ~0x1F);
     g_read_file_with_dvd_prio2_func_ptr(info, data, size, 0);
+#ifndef __MWERKS__
+    pc_swap_tpl(data);
+#endif
     g_some_dvd_close_func_ptr(info);
     g_some_empty_function_func_ptr(info);
     tpl->numTextures = *(int *)data;
@@ -351,7 +371,15 @@ void *os_alloc_from_heap_wrapper(u32 size)
 
 void os_free_to_heap_wrapper(void *ptr)
 {
+#ifdef __MWERKS__
     OSFreeToHeap(currentHeap, ptr);
+#else
+    /* PC port: the scene teardown frees after currentHeap moved on to the next
+     * scene's heap; OSFreeToHeap on GC trusts the heap argument, the port's
+     * checks ownership, so free to the heap that owns the block */
+    void pc_free_to_owning_heap(void *ptr);
+    pc_free_to_owning_heap(ptr);
+#endif
 }
 
 static DVDFileInfo s_dvdFileInfo;

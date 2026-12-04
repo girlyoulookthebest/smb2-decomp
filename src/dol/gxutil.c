@@ -22,7 +22,17 @@ typedef float Mtx[3][4];
 typedef float Mtx44[4][4];
 
 /* GX FIFO and the bits of __GXData written directly */
+#ifdef __MWERKS__
 #define GXWGFifo (*(volatile union { u8 u8; u16 u16; u32 u32; float f32; } *)0xCC008000)
+#define GX_WRITE_U8(v) (GXWGFifo.u8 = (v))
+#define GX_WRITE_U32(v) (GXWGFifo.u32 = (v))
+#else
+/* PC port: no FIFO; gx_core.c decodes the BP register writes */
+void pc_gx_fifo_u8(u8 v);
+void pc_gx_fifo_u32(u32 v);
+#define GX_WRITE_U8(v) pc_gx_fifo_u8(v)
+#define GX_WRITE_U32(v) pc_gx_fifo_u32(v)
+#endif
 
 struct GXData
 {
@@ -143,9 +153,18 @@ void g_something_with_fog(int type, float start, float end)
     GX_SET_REG(s_fog.fogReg, 0xF1, 24, 8);
 }
 
+#ifdef __MWERKS__
 void fn_80066520(GXColor *color)
 {
     u32 reg;
+#else
+/* PC port: the callers pass the colour by value, which MWCC implements as a
+ * pointer to a copy */
+void fn_80066520(GXColor colorValue)
+{
+    GXColor *color = &colorValue;
+    u32 reg;
+#endif
 
     if (s_fog.color.r == color->r && s_fog.color.g == color->g && s_fog.color.b == color->b)
         return;
@@ -158,8 +177,8 @@ void fn_80066520(GXColor *color)
     GX_SET_REG(reg, 0xF2, 24, 8);
     s_fog.colorReg = reg;
     gx->bpSentNot = 0;
-    GXWGFifo.u8 = 0x61;
-    GXWGFifo.u32 = reg;
+    GX_WRITE_U8(0x61);
+    GX_WRITE_U32(reg);
 }
 
 /* Writes the fog BP register (type field changed) */
@@ -169,8 +188,8 @@ void fn_80066520(GXColor *color)
         u32 reg_ = (val); \
         s_fog.fogReg = reg_; \
         gx->bpSentNot = 0; \
-        GXWGFifo.u8 = 0x61; \
-        GXWGFifo.u32 = reg_; \
+        GX_WRITE_U8(0x61); \
+        GX_WRITE_U32(reg_); \
     } while (0)
 
 /* Turns fog on (restores the stored type) or off (type field 0) */
@@ -288,6 +307,11 @@ void g_something_with_GX_vtx_desc(u32 attrs)
 
 void fn_800668FC(void) {}
 
+#ifdef __MWERKS__
+/* PC port: load_gx_pos_nrm_mtx and g_smth_with_gpu_and_locked_cache_mtx are C
+ * versions in pc_port avdisp_shim.c (they also shadow the matrices for its
+ * stitching path) until avdisp.c is compiled for the port */
+
 /* GXLoadPosMtxImm(mtx, id * 3) + GXLoadNrmMtxImm(mtx, id * 3), written directly to the FIFO */
 asm void load_gx_pos_nrm_mtx(register Mtx mtx, register int id)
 {
@@ -367,3 +391,4 @@ asm void g_smth_with_gpu_and_locked_cache_mtx(void)
     psq_st f5, 0(r6), 1, 0
     blr
 }
+#endif

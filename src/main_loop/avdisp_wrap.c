@@ -105,7 +105,13 @@ static struct AvdispState s_state;
 static int s_customTexMtx;
 Mtx avdisp_tex_mtx;
 Vec lbl_1_bss_D4244;
+#ifdef __MWERKS__
 static u8 s_dvdFileInfo[0x40];
+#else
+/* PC port: avload hands this to file_open as a struct File (0x50 bytes; the
+ * GC writes its last 0x10 bytes past the 0x40-byte buffer) */
+static u8 s_dvdFileInfo[sizeof(struct File) > 0x40 ? sizeof(struct File) : 0x40];
+#endif
 
 void g_init_something_with_heaps(void)
 {
@@ -565,7 +571,14 @@ void *alloc_from_current_heap(u32 size)
 
 void free_from_current_heap(void *ptr)
 {
+#ifdef __MWERKS__
     OSFreeToHeap(currentHeap, ptr);
+#else
+    /* PC port: see avload.c os_free_to_heap_wrapper (scene teardown frees
+     * after currentHeap has moved on) */
+    void pc_free_to_owning_heap(void *ptr);
+    pc_free_to_owning_heap(ptr);
+#endif
 }
 
 void fn_1_10AA24(int a)

@@ -185,6 +185,7 @@ void pc_swap_mta(void *archive);
 void pc_swap_ska(void *archive);
 void pc_swap_skl(void *data);
 void pc_swap_mal(void *data);
+void pc_swap_tpl(void *fileData);
 #define APE_READ_FILE(dest, line) { u32 size; \
     size = ALIGN32(file_size(&file)); \
     dest = alloc_from_heap_or_panic(currentHeap, size, "new_ape.c", line); \
@@ -728,6 +729,9 @@ struct Ape *load_ape(int chara, int lod, int scene, int mesh)
             size = ALIGN32(file_size(&file));
             ape_rep_tpls[chara] = OSAllocFromHeap(currentHeap, size);
             file_read(&file, ape_rep_tpls[chara], size, 0);
+#ifndef __MWERKS__
+            pc_swap_tpl(ape_rep_tpls[chara]); /* PC port: big-endian on disc (fn_80065C94 reads it) */
+#endif
             file_close(&file);
         }
     }
@@ -1659,6 +1663,9 @@ void g_load_mal_files_from_disc(int chara, int lod, int mesh, int scene)
 
                 ape_rep_tpls[chara] = OSAllocFromHeap(currentHeap, repSize);
                 file_read(&file, ape_rep_tpls[chara], repSize, 0);
+#ifndef __MWERKS__
+                pc_swap_tpl(ape_rep_tpls[chara]); /* PC port: big-endian on disc */
+#endif
                 file_close(&file);
             }
         }
