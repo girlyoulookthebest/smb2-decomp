@@ -6,61 +6,8 @@
 #include "bitmap.h"
 #include "gx.h"
 
-/* GMA model archives, drawn by the "avdisp" renderer. */
-struct GMAModel
-{
-    /*0x00*/ u32 magic;  /* "GCMF" */
-    /*0x04*/ u32 flags;
-    /*0x08*/ Vec boundSphereCenter;
-    /*0x14*/ float boundSphereRadius;
-    /*0x18*/ u16 tevLayerCount;
-    /*0x1A*/ u16 opaqueShapeCount;
-    /*0x1C*/ u16 translucentShapeCount;
-    /*0x1E*/ u8 mtxCount;
-    /*0x1F*/ u8 filler1F[1];
-    /*0x20*/ u32 headerSize;  /* offset of the first shape */
-    /*0x24*/ GXTexObj * DPTR texObjs;
-};
-
-enum
-{
-    GMA_SHAPE_HAS_DLIST0 = 1 << 0,
-    GMA_SHAPE_HAS_DLIST1 = 1 << 1,
-    GMA_SHAPE_HAS_DLIST2 = 1 << 2,
-    GMA_SHAPE_HAS_DLIST3 = 1 << 3,
-};
-
-/* Two extra display lists that may follow a shape's first two */
-struct GMAExtraDispLists
-{
-    /*0x00*/ u8 mtxIndices[8];
-    /*0x08*/ u32 dispListSizes[2];
-    /*0x10*/ u8 filler10[0x20 - 0x10];
-    /*0x20*/ u8 dispLists[0];
-};
-
-struct GMAShape
-{
-    /*0x00*/ u32 flags;
-    /*0x04*/ GXColor materialColor;
-    /*0x08*/ GXColor ambientColor;
-    /*0x0C*/ GXColor specularColor;
-    /*0x10*/ u8 filler10[1];
-    /*0x11*/ u8 alpha;
-    /*0x12*/ u8 tevLayerCount;
-    /*0x13*/ u8 dispListFlags;
-    /*0x14*/ u8 unk14;
-    /*0x15*/ u8 unk15;
-    /*0x16*/ u16 tevLayerIdxs[3];
-    /*0x1C*/ u32 vtxAttrs;
-    /*0x20*/ u8 mtxIndices[8];
-    /*0x28*/ u32 dispListSizes[2];
-    /*0x30*/ Vec origin;
-    /*0x3C*/ u8 filler3C[4];
-    /*0x40*/ u32 blendFactors;
-    /*0x44*/ u8 filler44[0x60 - 0x44];
-    /*0x60*/ u8 dispLists[0];
-};  /* size = 0x60 */
+/* GMA model archives, drawn by the "avdisp" renderer (struct GMA, GMAModel, GMAShape, ...). */
+#include "gma.h"
 
 /* Running TEV stage / texcoord / texmap allocation while a material is built */
 struct TevStageInfo
@@ -93,20 +40,6 @@ struct BallEnvArg
     /*0x04*/ struct BallEnvShape *shape;
     /*0x08*/ void *unk8;
     /*0x0C*/ struct TevStageInfo tev;
-};
-
-struct GMAModelEntry
-{
-    struct GMAModel * DPTR model;
-    char * DPTR name;
-};
-
-struct GMA
-{
-    /*0x00*/ u32 numModels;
-    /*0x04*/ u8 * DPTR modelsBase;
-    /*0x08*/ struct GMAModelEntry * DPTR modelEntries;
-    /*0x0C*/ char * DPTR namesBase;
 };
 
 extern struct GMA *init_common_gma;

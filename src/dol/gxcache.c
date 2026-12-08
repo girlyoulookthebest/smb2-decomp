@@ -192,10 +192,9 @@ struct GXCache *current_gx_settings;  /* points into the locked cache (set by th
  *    configured TEV (pc_gx_tev_touch: which shader path it draws with),
  *    and a skipped texture load re-binds what the texmap holds
  *    (pc_gx_texmap_refresh: EFB copies and re-inited textures) - no GX state
- *    is changed by either;
- *  - pc_gxcache_forget_tev(): gx_core resets parts of its TEV state behind
- *    the cache for the hand-written avdisp (gxfx_leave); those entries are
- *    marked unknown so the next cached setter is issued. */
+ *    is changed by either.
+ *  gx_core never changes GX state behind the cache (the GX state persists
+ *  across shapes and frames, as on GC). */
 static struct GXCache s_pcGxCache;
 struct GXCache *current_gx_settings = &s_pcGxCache;
 typedef char pc_gxcache_size_check[sizeof(struct GXCache) == 0xCA0 ? 1 : -1];
@@ -877,21 +876,3 @@ void g_read_something_from_prev_GX_settings(u8 *compareEnable, int *func, u8 *up
     *updateEnable = current_gx_settings->updateEnable;
 }
 
-#ifndef __MWERKS__
-void pc_gxcache_forget_tev(void)
-{
-    struct GXCache *c = current_gx_settings;
-
-    memset(c->swapModeSel, 0xFF, sizeof(c->swapModeSel));
-    memset(c->colorInputs, 0xFF, (u8 *)&c->kColorSels - (u8 *)c->colorInputs);
-    c->numTevStages = 0xFF;
-    c->numIndStages = 0xFF;
-    memset(c->indTexOrders, 0xFF, sizeof(c->indTexOrders));
-    memset(c->indTexMtxs, 0xFF, sizeof(c->indTexMtxs));
-    memset(c->tevIndirects, 0xFF, sizeof(c->tevIndirects));
-    memset(c->texCoordGens, 0xFF, sizeof(c->texCoordGens));
-    c->numTexGens = 0xFF;
-    c->numChans = 0xFF;
-    memset(c->chanCtrls, 0xFF, sizeof(c->chanCtrls));
-}
-#endif

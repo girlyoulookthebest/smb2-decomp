@@ -50,14 +50,6 @@ struct BgGuestNode
     /*0x0C*/ struct BgGuestNode *next;
 };  /* size = 0x10 */
 
-/* GMA texture descriptor following the model header */
-struct GMATevLayer
-{
-    u8 unk0[8];
-    /*0x08*/ GXTexObj * DPTR texObj;
-    u8 unkC[0x20 - 0xC];
-};
-
 extern void *bg_heap;
 #ifndef __MWERKS__
 extern void *chara_heap;

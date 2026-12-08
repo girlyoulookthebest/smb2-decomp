@@ -2,13 +2,7 @@
 #define MATHUTIL_H
 
 #include "types.h"
-
-typedef struct { float x, y, z; } Vec;
-typedef struct { s16 x, y, z; } S16Vec;
-typedef struct { float x, y; } Vec2d;
-typedef float Mtx[3][4];
-typedef float Mtx44[4][4];
-typedef struct { float x, y, z, w; } Quat;
+#include "mathtypes.h"
 
 #ifdef __MWERKS__
 #define fabs(x) __fabs(x)  /* compiler intrinsic */

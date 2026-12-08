@@ -6,69 +6,12 @@
  */
 
 #include "types.h"
-
-typedef struct
-{
-    u32 dummy[8];
-} GXTexObj;
+#include "gma.h"  /* GMA/TPL structs (DPTR pointer fields on the x64 PC build) */
 
 typedef struct
 {
     u8 dummy[0x40];
 } DVDFileInfo;
-
-/* Pointer fields of the disc/heap-image structs are DPTR (4-byte on the x64
- * PC build, docs/x64.md; empty on GC). */
-
-struct TPLTextureHeader
-{
-    /*0x00*/ u32 format;
-    /*0x04*/ u32 imageOffset;
-    /*0x08*/ u16 width;
-    /*0x0A*/ u16 height;
-    /*0x0C*/ u16 maxLod;
-    /*0x0E*/ u16 unkE;
-};
-
-struct TPL
-{
-    /*0x00*/ int numTextures;
-    /*0x04*/ struct TPLTextureHeader * DPTR texHeaders;
-    /*0x08*/ u8 * DPTR fileData;
-    /*0x0C*/ u32 flags;
-};
-
-struct GMATevLayer
-{
-    /*0x00*/ u32 flags;
-    /*0x04*/ u16 texIndex;
-    /*0x06*/ s8 lodBias;
-    /*0x07*/ u8 maxAniso;
-    /*0x08*/ GXTexObj * DPTR texObj;
-    /*0x0C*/ u8 fillerC[0x14 - 0xC];
-    /*0x14*/ void * DPTR imagePtr;
-};
-
-struct GMAModel
-{
-    /*0x00*/ u8 filler0[0x24];
-    /*0x24*/ GXTexObj * DPTR texObjs;
-};
-
-struct GMAModelEntry
-{
-    struct GMAModel * DPTR model;
-    char * DPTR name;
-};
-
-struct GMA
-{
-    /*0x00*/ int numModels;
-    /*0x04*/ u8 * DPTR modelsBase;
-    /*0x08*/ struct GMAModelEntry * DPTR modelEntries;
-    /*0x0C*/ char * DPTR namesBase;
-    /*0x10*/ u32 flags;
-};
 
 extern DVDFileInfo *(*g_get_some_dvd_info_func_ptr)(void);
 extern int (*g_some_dvd_open_func_ptr)(char *name, DVDFileInfo *info);
@@ -169,7 +112,7 @@ void g_something_freeing_heap(struct GMA *gma)
 {
     int i;
 
-    for (i = 0; i < gma->numModels; i++)
+    for (i = 0; i < (int)gma->numModels; i++)  /* signed compare, as in the DOL */
     {
         if (gma->modelEntries[i].model != NULL && gma->modelEntries[i].model->texObjs != NULL)
             os_free_to_heap_func_ptr(gma->modelEntries[i].model->texObjs);
@@ -215,13 +158,13 @@ struct TPL *g_load_tpl(char *name)
     tpl->numTextures = *(int *)data;
     tpl->texHeaders = (struct TPLTextureHeader *)(data + 4);
     tpl->fileData = data;
-    tpl->flags = 0;
+    tpl->texObjs = NULL;  /* = flags 0 */
     return tpl;
 }
 
 void g_something_freeing_heap_2(struct TPL *tpl)
 {
-    if (!(tpl->flags & 1))
+    if (!((uptr)tpl->texObjs & 1))  /* bit 0: static TPL */
         os_free_to_heap_func_ptr(tpl);
 }
 
@@ -285,7 +228,15 @@ void g_init_gma_texture(struct GMATevLayer *layer, struct TPLTextureHeader *texH
     if (texHdr->format & 0x100)
     {
         OSReport("invalid texture!\n");
+#ifdef __MWERKS__
         layer->texObj = NULL;
+#else
+        /* PC port: a NULL texObj is loaded by the shape's material (GXLoadTexObj_cached reads
+         * through it: address 0 is not mapped on PC, e.g. stage 189 crashed); the layer keeps its
+         * texture object and gets an empty texture instead */
+        GXInitTexObj(layer->texObj, NULL, 8, 8, 6, 0, 0, 0);
+        layer->imagePtr = NULL;
+#endif
         return;
     }
 
@@ -327,8 +278,8 @@ void g_init_gma_texture(struct GMATevLayer *layer, struct TPLTextureHeader *texH
     }
     if (maxLod == 15)
         maxLod = lod;
-    if (texHdr->maxLod != -1 && texHdr->maxLod < maxLod)
-        maxLod = texHdr->maxLod;
+    if (texHdr->unkC != -1 && texHdr->unkC < maxLod)
+        maxLod = texHdr->unkC;
 
     format = texHdr->format & 0x1F;
     switch (format)

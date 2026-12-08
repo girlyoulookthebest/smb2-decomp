@@ -30,10 +30,7 @@ extern GXRenderModeObj overscan_adjusted_render_mode;
 
 extern GXRenderModeObj *current_render_mode;
 
-typedef struct
-{
-    u8 r, g, b, a;
-} GXColor;
+#include "gxtypes.h"  /* GXColor, GXTexObj */
 
 typedef struct
 {
@@ -82,15 +79,23 @@ void C_MTXPerspective(Mtx44 m, float fovY, float aspect, float n, float f);
 #define GXWGFifo (*(volatile union { u8 u8; s8 s8; u16 u16; s16 s16; u32 u32; s32 s32; float f32; } *)0xCC008000)
 
 #ifndef __MWERKS__
-/* PC port: 0xCC008000 is GC hardware; route immediate-mode vertex data to
- * typed shim sinks instead (src/game/shim/gx_fifo.c). */
+/* PC port: 0xCC008000 is GC hardware.  Immediate-mode vertex data (GXBegin +
+ * GXPosition3f32 ...) goes to typed sinks that skip the vertex descriptor;
+ * direct FIFO stores (GXWGFifo.u8 = 0x10 ...) go to pc_gx_fifo_*, one call
+ * per store with the stored value (native byte order), decoded by pc_port
+ * gx_core.c like a display list (pc_port include/pc_gx_cp.h). */
 void pc_gx_pos3f(float x, float y, float z);
 void pc_gx_norm3f(float x, float y, float z);
 void pc_gx_color4u8(u8 r, u8 g, u8 b, u8 a);
 void pc_gx_tex2f(float s, float t);
 void pc_gx_pos3s16(s16 x, s16 y, s16 z);
 void pc_gx_tex2s16(s16 s, s16 t);
+void pc_gx_fifo_u8(u8 v);
 void pc_gx_fifo_s8(s8 v);
+void pc_gx_fifo_u16(u16 v);
+void pc_gx_fifo_s16(s16 v);
+void pc_gx_fifo_u32(u32 v);
+void pc_gx_fifo_f32(float v);
 
 static inline void GXPosition3f32(float x, float y, float z) { pc_gx_pos3f(x, y, z); }
 static inline void GXNormal3f32(float x, float y, float z) { pc_gx_norm3f(x, y, z); }

@@ -3,27 +3,7 @@
 
 #include "types.h"
 
-typedef struct
-{
-    u32 dummy[8];
-} GXTexObj;  /* size = 0x20 */
-
-struct TPLTextureHeader
-{
-    /*0x00*/ u32 format;
-    /*0x04*/ u32 imageOffset;
-    /*0x08*/ u16 width;
-    /*0x0A*/ u16 height;
-    /*0x0C*/ u16 unkC;
-}; /* size = 0x10 */
-
-struct TPL
-{
-    /*0x00*/ u32 numTextures;
-    /*0x04*/ struct TPLTextureHeader * DPTR texHeaders;
-    /*0x08*/ u8 * DPTR fileData;
-    /*0x0C*/ GXTexObj * DPTR texObjs;
-};
+#include "gma.h"  /* GXTexObj, struct TPL, struct TPLTextureHeader */
 
 /* A bitmap (texture) archive and its load state. */
 struct BitmapGroup

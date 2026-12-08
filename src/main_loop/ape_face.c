@@ -15,15 +15,6 @@
 #include "sprite.h"
 #include "textdraw.h"
 
-struct GMATevLayer
-{
-    /*0x00*/ u32 flags;
-    /*0x04*/ u16 texIndex;
-    u8 unk6[2];
-    /*0x08*/ GXTexObj * DPTR texObj;
-    u8 unkC[0x20 - 0xC];
-};
-
 struct ApePart
 {
     /*0x00*/ s16 modelId;

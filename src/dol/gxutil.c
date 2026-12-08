@@ -308,9 +308,6 @@ void g_something_with_GX_vtx_desc(u32 attrs)
 void fn_800668FC(void) {}
 
 #ifdef __MWERKS__
-/* PC port: load_gx_pos_nrm_mtx and g_smth_with_gpu_and_locked_cache_mtx are C
- * versions in pc_port avdisp_shim.c (they also shadow the matrices for its
- * stitching path) until avdisp.c is compiled for the port */
 
 /* GXLoadPosMtxImm(mtx, id * 3) + GXLoadNrmMtxImm(mtx, id * 3), written directly to the FIFO */
 asm void load_gx_pos_nrm_mtx(register Mtx mtx, register int id)
@@ -390,5 +387,32 @@ asm void g_smth_with_gpu_and_locked_cache_mtx(void)
     psq_st f4, 0(r6), 0, 0
     psq_st f5, 0(r6), 1, 0
     blr
+}
+#else
+/* PC port: C versions writing the same FIFO stream (XF loads decoded by
+ * gx_core.c): 12 floats of position matrix id*3 at XF address id*12, then the
+ * 3x3 part as normal matrix id*3 at 0x400 + id*9 */
+void pc_gx_fifo_f32(float v);
+extern Mtx *mtxa;  /* struct MathutilData *: mtxA (the locked cache matrix) is its first member */
+
+void load_gx_pos_nrm_mtx(Mtx mtx, int id)
+{
+    int i, j;
+
+    GX_WRITE_U8(0x10);
+    GX_WRITE_U32((11 << 16) | (id * 12));
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 4; j++)
+            pc_gx_fifo_f32(mtx[i][j]);
+    GX_WRITE_U8(0x10);
+    GX_WRITE_U32((8 << 16) | (0x400 + id * 9));
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++)
+            pc_gx_fifo_f32(mtx[i][j]);
+}
+
+void g_smth_with_gpu_and_locked_cache_mtx(void)
+{
+    load_gx_pos_nrm_mtx(*mtxa, 0);
 }
 #endif

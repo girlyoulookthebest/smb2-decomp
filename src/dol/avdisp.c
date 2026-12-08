@@ -15,6 +15,7 @@ See docs/avdisp.md for how the renderer works.
  */
 
 #include "types.h"
+#include "gma.h"  /* GXColor, GXTexObj, Vec, Mtx and the GMA/TPL structs */
 
 /* nothing in this file is auto-inlined (only explicit inline functions are) */
 #pragma auto_inline off
@@ -23,28 +24,17 @@ See docs/avdisp.md for how the renderer works.
  * Common types
  * ------------------------------------------------------------------------------------------ */
 
-typedef struct
-{
-    u8 r, g, b, a;
-} GXColor;
-
-typedef struct
-{
-    u32 dummy[8];
-} GXTexObj;
-
-typedef struct
-{
-    float x, y, z;
-} Vec;
-
-typedef float Mtx[3][4];
-typedef float Mtx44[4][4];
-
 #define GXWGFifo (*(volatile union { u8 u8; s8 s8; u16 u16; s16 s16; u32 u32; s32 s32; float f32; } *)0xCC008000)
 
 /* the locked cache (scratch RAM) */
+#ifdef __MWERKS__
 #define LOCKED_CACHE ((u8 *)0xE0000000)
+#else
+/* PC: 0xE0000000 can't be mapped; one host buffer stands in (pc_port locked_cache.c,
+ * pc_locked_cache.h: mathutil's mtxA at offset 0, as on GC) */
+extern u8 pc_locked_cache[0x4000];
+#define LOCKED_CACHE (pc_locked_cache)
+#endif
 
 struct GXData
 {
@@ -54,153 +44,6 @@ struct GXData
     /*0x204*/ u32 genMode;  /* shadow of the BP genMode register (cull mode in bits 14-15) */
 };
 extern struct GXData *gx;
-
-struct TPLTextureHeader
-{
-    /*0x00*/ u32 format;
-    /*0x04*/ u32 imageOffset;
-    /*0x08*/ u16 width;
-    /*0x0A*/ u16 height;
-    /*0x0C*/ u16 maxLod;
-    /*0x0E*/ u16 unkE;
-};
-
-struct TPL
-{
-    /*0x00*/ int numTextures;
-    /*0x04*/ struct TPLTextureHeader *texHeaders;
-    /*0x08*/ u8 *fileData;
-    /*0x0C*/ u32 flags;
-};
-
-/* GMATevLayer.flags (see SMB1 gma.h) */
-enum
-{
-    GMA_TEV_LAYER_FLAG_TYPE_VIEW_SPECULAR = 1 << 0,
-    GMA_TEV_LAYER_FLAG_TYPE3 = 1 << 1,
-    /* bits 2-3 wrap S, bits 4-5 wrap T */
-    GMA_TEV_LAYER_FLAG_DO_EDGE_LOD = 1 << 6,
-    /* bits 7-10 max LOD */
-    GMA_TEV_LAYER_FLAG_MAGFILT_NEAR = 1 << 11,
-    GMA_TEV_LAYER_FLAG_TYPE_ALPHA_BLEND = 1 << 13,
-    GMA_TEV_LAYER_FLAG_TYPE_WORLD_SPECULAR = 1 << 15,
-    GMA_TEV_LAYER_FLAG_UNK16 = 1 << 16,
-};
-
-/* One texture/TEV layer of a model (model->tevLayers[], 0x20 bytes) */
-struct GMATevLayer
-{
-    /*0x00*/ u32 flags;
-    /*0x04*/ u16 texIndex;
-    /*0x06*/ s8 lodBias;
-    /*0x07*/ u8 maxAniso;
-    /*0x08*/ GXTexObj *texObj;
-    /*0x0C*/ u8 unkC;
-    /*0x0D*/ u8 texGroup;  /* matched by fn_80066C40 / fn_80066C98 */
-    /*0x0E*/ u8 fillerE[2];
-    /*0x10*/ u32 unk10;  /* low byte: two 4-bit values set by fn_80066C40 */
-    /*0x14*/ void *imagePtr;  /* original image data (set by g_init_gma_texture) */
-    /*0x18*/ u8 filler18[0x20 - 0x18];
-};
-
-/* GMAModel.flags */
-enum
-{
-    GCMF_16BIT = 0x01,
-    GCMF_STITCHING = 0x04,
-    GCMF_SKIN = 0x08,
-    GCMF_EFFECTIVE = 0x10,
-};
-
-struct GMAModel
-{
-    /*0x00*/ u32 magic;  /* "GCMF" */
-    /*0x04*/ u32 flags;
-    /*0x08*/ Vec boundSphereCenter;
-    /*0x14*/ float boundSphereRadius;
-    /*0x18*/ u16 tevLayerCount;
-    /*0x1A*/ u16 opaqueShapeCount;
-    /*0x1C*/ u16 translucentShapeCount;
-    /*0x1E*/ u8 mtxCount;
-    /*0x1F*/ u8 filler1F[1];
-    /*0x20*/ u32 headerSize;  /* offset of the first shape */
-    /*0x24*/ GXTexObj *texObjs;
-    /*0x28*/ u8 mtxIndexes[8];
-    /*0x30*/ u8 *dlRecordPtr;  /* deformable models: next free byte of the display list record buffer */
-    /*0x34*/ u32 dlRecordSize;  /* deformable models: total bytes recorded */
-    /*0x38*/ u8 filler38[0x8];
-    /*0x40*/ struct GMATevLayer tevLayers[0];
-};
-
-/* GMAShape.flags */
-enum
-{
-    GMA_SHAPE_FLAG_UNLIT = 1 << 0,
-    GMA_SHAPE_FLAG_DOUBLE_SIDED = 1 << 1,
-    GMA_SHAPE_FLAG_NO_FOG = 1 << 2,
-    GMA_SHAPE_FLAG_CUSTOM_MAT_AMB_COLOR = 1 << 3,
-    GMA_SHAPE_FLAG_CUSTOM_BLEND_SRC = 1 << 5,
-    GMA_SHAPE_FLAG_CUSTOM_BLEND_DST = 1 << 6,
-    GMA_SHAPE_FLAG_SIMPLE_MATERIAL = 1 << 7,
-    GMA_SHAPE_FLAG_VERT_COLORS = 1 << 8,
-};
-
-enum
-{
-    GMA_SHAPE_HAS_DLIST0 = 1 << 0,  /* cull front by default */
-    GMA_SHAPE_HAS_DLIST1 = 1 << 1,  /* cull back by default */
-    GMA_SHAPE_HAS_DLIST2 = 1 << 2,
-    GMA_SHAPE_HAS_DLIST3 = 1 << 3,
-};
-
-struct GMAExtraDispLists
-{
-    /*0x00*/ u8 mtxIndices[8];
-    /*0x08*/ u32 dispListSizes[2];
-    /*0x10*/ u8 filler10[0x20 - 0x10];
-    /*0x20*/ u8 dispLists[0];
-};
-
-struct GMAShape
-{
-    /*0x00*/ u32 flags;
-    /*0x04*/ GXColor materialColor;
-    /*0x08*/ GXColor ambientColor;
-    /*0x0C*/ GXColor specularColor;
-    /*0x10*/ u8 filler10[1];
-    /*0x11*/ u8 alpha;
-    /*0x12*/ u8 tevLayerCount;
-    /*0x13*/ u8 dispListFlags;
-    /*0x14*/ u8 unk14;
-    /*0x15*/ u8 unk15;
-    /*0x16*/ u16 tevLayerIdxs[3];
-    /*0x1C*/ u32 vtxAttrs;
-    /*0x20*/ u8 mtxIndices[8];
-    /*0x28*/ u32 dispListSizes[2];
-    /*0x30*/ Vec origin;
-    /*0x3C*/ float unk3C;
-    /*0x40*/ u32 blendFactors;
-    /*0x44*/ u8 filler44[4];
-    /*0x48*/ u8 *recordedDispLists[2];  /* deformable shapes: recorded display lists (GCMF flag 0x20/0x40) */
-    /*0x50*/ u32 recordedDispListSizes[2];
-    /*0x58*/ u8 filler58[0x60 - 0x58];
-    /*0x60*/ u8 dispLists[0];
-};  /* size = 0x60 */
-
-struct GMAModelEntry
-{
-    struct GMAModel *model;
-    char *name;
-};
-
-struct GMA
-{
-    /*0x00*/ u32 numModels;
-    /*0x04*/ u8 *modelsBase;
-    /*0x08*/ struct GMAModelEntry *modelEntries;
-    /*0x0C*/ char *namesBase;
-    /*0x10*/ u32 flags;
-};
 
 /* Running TEV stage / texcoord / texmap allocation while a material is built */
 struct TevStageInfo
@@ -633,8 +476,20 @@ void build_refraction_layer(struct GMAShape *shape, struct TevStageInfo *info, s
     info->texMapId++;
 }
 
+#ifndef __MWERKS__
+/* PC port: the GX FIFO (0xCC008000) is gx_core.c's typed sinks, which decode the same command
+ * stream (XF/BP register loads, call display list, draw commands followed by vertex data).
+ * Values are passed as native typed values (not as big-endian bytes). */
+void pc_gx_fifo_u8(u8 v);
+void pc_gx_fifo_u16(u16 v);
+void pc_gx_fifo_s16(s16 v);
+void pc_gx_fifo_u32(u32 v);
+void pc_gx_fifo_f32(float v);
+#endif
+
 /* Material / ambient colour registers for a shape (SMB1: set_tev_material_ambient_colors), written
  * straight to the XF registers. The locked cache holds the u8 <-> float quantisation constants. */
+#ifdef __MWERKS__
 asm void set_material_ambient_regs(register struct GMAShape *shape)
 {
     nofralloc
@@ -687,6 +542,49 @@ write_regs:
     stw r7, 0(r9)
     blr
 }
+#else
+/* PC port: the same register values as the asm (GQR2 = u8, scale 0: loads give 0..255, stores
+ * saturate and truncate; the locked cache constant at 0x1A8 is 0xFFFFFFFF, avsystem.c) */
+void set_material_ambient_regs(struct GMAShape *shape)
+{
+    u32 flags = shape->flags;
+    float ambR, ambG, ambB, ambA, matB, matA;
+    u8 matR, matG;
+
+    ambR = ambG = ambB = ambA = 255.0f;
+    if (flags & GMA_SHAPE_FLAG_CUSTOM_MAT_AMB_COLOR)
+    {
+        ambR = shape->ambientColor.r;
+        ambG = shape->ambientColor.g;
+        ambB = shape->ambientColor.b;
+    }
+    if (flags & (GMA_SHAPE_FLAG_CUSTOM_MAT_AMB_COLOR | GMA_SHAPE_FLAG_SIMPLE_MATERIAL))
+    {
+        matR = shape->materialColor.r;
+        matG = shape->materialColor.g;
+        matB = shape->materialColor.b;
+    }
+    else
+    {
+        matR = matG = 0xFF;
+        matB = 255.0f;
+    }
+    ambR *= s_ambient.r;
+    ambG *= s_ambient.g;
+    ambB *= s_ambient.b;
+    ambA *= s_ambient.alpha;
+    matB *= 1.0f;
+    matA = s_ambient.alpha * (float)shape->alpha;
+    pc_gx_fifo_u8(0x10);
+    pc_gx_fifo_u32(0x100A);
+    pc_gx_fifo_u32(((u32)pc_psq_st_u8(ambR) << 24) | ((u32)pc_psq_st_u8(ambG) << 16)
+                   | ((u32)pc_psq_st_u8(ambB) << 8) | pc_psq_st_u8(ambA));
+    pc_gx_fifo_u8(0x10);
+    pc_gx_fifo_u32(0x100C);
+    pc_gx_fifo_u32(((u32)matR << 24) | ((u32)matG << 16) | ((u32)pc_psq_st_u8(matB) << 8)
+                   | pc_psq_st_u8(matA));
+}
+#endif
 
 /* avdisp_init: default render state, the built-in textures and the TEV swap tables */
 void avdisp_init_state(void)
@@ -1193,8 +1091,15 @@ void build_view_specular_layer_lit(struct TevStageInfo *info, struct TevInputSta
 /* ---- 0x80068580 - 0x80069AE8: TEV layers, lighting channels, post stages, matrix pool ---- */
 
 void OSReport(const char *fmt, ...);
+#ifdef __MWERKS__
 void *OSGetArenaHi(void);
 void OSSetArenaHi(void *hi);
+#else
+/* PC port (os_shim.c): the arena bounds are u32 GC RAM addresses */
+u32 OSGetArenaHi(void);
+void OSSetArenaHi(u32 hi);
+#define OSSetArenaHi(hi) OSSetArenaHi((u32)(uptr)(hi))
+#endif
 void GXSetTevColor(int id, GXColor color);
 void opti_GXSetChanCtrl(int chan, u8 enable, int ambSrc, int matSrc, u32 lightMask, int diffFn, int attnFn);
 void g_math_unk13(Vec *eye, Vec *up, Vec *target);
@@ -1636,9 +1541,9 @@ void *fn_80069578(u32 count, int fromArena)
 
         lbl_8019937C = 0;
         hi -= (count * sizeof(Mtx)) & ~0x1F;
-        lbl_80199384 = (Mtx *)hi;
+        lbl_80199384 = (Mtx *)(uptr)hi;
         hi -= (count * 4) & ~0x1F;
-        data_buffer = (void *)hi;
+        data_buffer = (void *)(uptr)hi;
         OSSetArenaHi((void *)hi);
     }
     else
@@ -1726,6 +1631,7 @@ void *fn_80069870(struct GMAModel *model)
     return NULL;
 }
 
+#ifdef __MWERKS__
 asm void fn_800698C0(register void *src, register Mtx dst)
 {
     nofralloc
@@ -1753,6 +1659,30 @@ asm void fn_800698C0(register void *src, register Mtx dst)
     mtspr 0x396, r0
     blr
 }
+#else
+/* PC port: dequantises a 16-bit deformable vertex (native s16 after the load-time byte swap,
+ * GQR6 s16: 2^-13 for position/texcoords, 2^-14 for the normal), with the asm's stores:
+ * dst word 4 (normal y) is never written and word 6 is overwritten by the s16 at 0xC x 2^-14 */
+void fn_800698C0(void *src, Mtx dst)
+{
+    s16 *s = src;
+    float *d = &dst[0][0];
+    const float k13 = 1.0f / 8192.0f, k14 = 1.0f / 16384.0f;
+
+    d[0] = s[0] * k13;
+    d[1] = s[1] * k13;
+    d[2] = s[2] * k13;
+    d[6] = s[6] * k13;
+    d[7] = s[7] * k13;
+    d[8] = s[8] * k13;
+    d[9] = s[9] * k13;
+    d[10] = s[10] * k13;
+    d[11] = s[11] * k13;
+    d[3] = s[3] * k14;
+    d[5] = s[5] * k14;
+    d[6] = s[6] * k14;
+}
+#endif
 
 void *fn_8006991C(struct GMAModel *model)
 {
@@ -1858,20 +1788,6 @@ u32 gx_end_display_list_wrapper(void);
 int fn_800650C8(void);
 u32 g_something_with_locked_cache(int);
 void build_tev_material(struct GMAShape *shape, struct GMATevLayer *tevLayers);
-
-/*
- * Header of a deformable (GCMF_SKIN / GCMF_EFFECTIVE) model, at model + headerSize. The shape
- * headers (0x60 bytes each, without inline display lists) follow it.
- */
-struct GMADeformHeader
-{
-    /*0x00*/ u32 vtxCount;  /* number of vertices in the vertex array */
-    /*0x04*/ u32 skinSrcOffset;  /* skin source entries (0x20 bytes: pos, nrm, u16 mtx, f32 weight) */
-    /*0x08*/ u32 vtxArrayOffset;  /* vertex array (0x40 bytes per vertex, or the 16-bit format) */
-    /*0x0C*/ u32 indexOffset;  /* strip index streams of all shapes */
-    /*0x10*/ u8 filler10[0x1C - 0x10];
-    /*0x1C*/ u32 modelFlags;  /* copy of model->flags, set by g_init_gma_model_materials */
-};
 
 /* Argument of the custom material callback (lbl_80199370) */
 struct CustomMaterialArg
@@ -2024,6 +1940,7 @@ void g_avdisp_draw_model_now3(struct GMAModel *model)
 }
 
 /* GXCallDisplayList without the dirty state flush */
+#ifdef __MWERKS__
 asm void g_write_to_gfx_fifos(register void *list, register u32 size)
 {
     nofralloc
@@ -2035,6 +1952,14 @@ asm void g_write_to_gfx_fifos(register void *list, register u32 size)
     stw r4, 0(r7)
     blr
 }
+#else
+void g_write_to_gfx_fifos(void *list, u32 size)
+{
+    pc_gx_fifo_u8(0x40);
+    pc_gx_fifo_u32((u32)(uptr)list);  /* GC RAM / image address: below 4 GiB on x64 */
+    pc_gx_fifo_u32(size);
+}
+#endif
 
 u8 *avdisp_draw_deformable_shape(struct GMAShape *shape, struct GMATevLayer *tevLayers,
                                  struct GMADeformHeader *hdr, u8 *indices, struct GMAModel *model)
@@ -2077,7 +2002,7 @@ u8 *avdisp_draw_deformable_shape(struct GMAShape *shape, struct GMATevLayer *tev
                 {
                     if (model->flags & 0x20)
                     {
-                        shape->recordedDispLists[i] = (u8 *)(((u32)model->dlRecordPtr + 0x1F) & ~0x1F);
+                        shape->recordedDispLists[i] = (u8 *)(((uptr)model->dlRecordPtr + 0x1F) & ~0x1F);
                         gx_begin_display_list_wrapper(shape->recordedDispLists[i], 0x80000);
                         GXResetWriteGatherPipe();
                     }
@@ -2112,6 +2037,7 @@ u8 *avdisp_draw_deformable_shape(struct GMAShape *shape, struct GMATevLayer *tev
  * into the locked cache at 0xE0003800 by DMA, double buffered in 0x400 byte halves):
  * pos += weight * (mtx * srcPos), nrm += mtx3x3 * srcNrm (normals are not weighted).
  */
+#ifdef __MWERKS__
 asm void skin_model_vertices(register struct GMADeformHeader *hdr)
 {
     nofralloc
@@ -2214,6 +2140,48 @@ asm void skin_model_vertices(register struct GMADeformHeader *hdr)
     bne @next_vtx
     blr
 }
+#else
+/* PC port: the asm's arithmetic in the same order, reading the skin source directly (no locked
+ * cache DMA). Per vertex at least one source entry is consumed (do/while, as the asm). */
+void skin_model_vertices(struct GMADeformHeader *hdr)
+{
+    u8 *src = (u8 *)hdr + hdr->skinSrcOffset;
+    u8 *vtx = (u8 *)hdr + hdr->vtxArrayOffset;
+    u32 n = hdr->vtxCount;
+
+    do
+    {
+        float px = 0.0f, py = 0.0f, pz = 0.0f, nx = 0.0f, ny = 0.0f, nz = 0.0f;
+        int k = vtx[0x34];
+
+        do
+        {
+            float *e = (float *)src;
+            float w = e[7];
+            float *m = &(*data_buffer[*(u16 *)(src + 0x18)])[0][0];
+            float x, y, z;
+
+            x = (m[2] * e[2] + m[0] * e[0]) + (m[3] * 1.0f + m[1] * e[1]);
+            y = (m[6] * e[2] + m[4] * e[0]) + (m[7] * 1.0f + m[5] * e[1]);
+            z = (m[10] * e[2] + m[8] * e[0]) + (m[11] * 1.0f + m[9] * e[1]);
+            px = x * w + px;
+            py = y * w + py;
+            pz = z * w + pz;
+            nx = m[2] * e[5] + (m[0] * e[3] + m[1] * e[4]) + nx;
+            ny = m[6] * e[5] + (m[4] * e[3] + m[5] * e[4]) + ny;
+            nz = m[10] * e[5] + (m[8] * e[3] + m[9] * e[4]) + nz;
+            src += 0x20;
+        } while (--k > 0);
+        ((float *)vtx)[0] = px;
+        ((float *)vtx)[1] = py;
+        ((float *)vtx)[2] = pz;
+        ((float *)vtx)[3] = nx;
+        ((float *)vtx)[4] = ny;
+        ((float *)vtx)[5] = nz;
+        vtx += 0x40;
+    } while (--n != 0);
+}
+#endif
 
 void avdisp_draw_deformable_model(struct GMAModel *model, struct GMADeformHeader *hdr,
                                   struct GMATevLayer *tevLayers)
@@ -2257,6 +2225,7 @@ void g_avdisp_draw_deformable_model2(struct GMAModel *model, struct GMADeformHea
  * pos f32x3 @0x00, nrm f32x3 @0x0C, then if enabled in vtxAttrs: CLR0 @0x30, TEX0 @0x18,
  * TEX1 @0x20, TEX2 @0x28.
  */
+#ifdef __MWERKS__
 asm void write_strips_f32(register u32 vtxAttrs, register u8 *vtxBase, register u32 *indices, register u32 count)
 {
     nofralloc
@@ -2316,12 +2285,63 @@ asm void write_strips_f32(register u32 vtxAttrs, register u8 *vtxBase, register 
     bgt @next_strip
     blr
 }
+#else
+/* PC port: the same FIFO stream through gx_core's typed sinks (the f32 vertex words are native
+ * after the load-time swap; the RGBA8 colour bytes are sent as bytes) */
+void write_strips_f32(u32 vtxAttrs, u8 *vtxBase, u32 *indices, u32 count)
+{
+    s32 left = count;
+
+    do
+    {
+        u32 n = *indices++;
+        s32 v = n;
+
+        pc_gx_fifo_u8(0x98);
+        pc_gx_fifo_u16(n);
+        do
+        {
+            float *p = (float *)(vtxBase + *indices++);
+            int i;
+
+            for (i = 0; i < 6; i++)
+                pc_gx_fifo_f32(p[i]);
+            if (vtxAttrs & (1 << 11))
+            {
+                u8 *c = (u8 *)p + 0x30;
+
+                pc_gx_fifo_u8(c[0]);
+                pc_gx_fifo_u8(c[1]);
+                pc_gx_fifo_u8(c[2]);
+                pc_gx_fifo_u8(c[3]);
+            }
+            if (vtxAttrs & (1 << 13))
+            {
+                pc_gx_fifo_f32(p[6]);
+                pc_gx_fifo_f32(p[7]);
+            }
+            if (vtxAttrs & (1 << 14))
+            {
+                pc_gx_fifo_f32(p[8]);
+                pc_gx_fifo_f32(p[9]);
+            }
+            if (vtxAttrs & (1 << 15))
+            {
+                pc_gx_fifo_f32(p[10]);
+                pc_gx_fifo_f32(p[11]);
+            }
+        } while (--v > 0);
+        left -= n + 1;
+    } while (left > 0);
+}
+#endif
 
 /*
  * The GCMF_16BIT variant (GX_TRIANGLESTRIP, vertex format 1): u16 index stream, 3 words of
  * position/normal data @0x00-0x0B, then if enabled: CLR1 (sic, bit 12) word @0x18, TEX0 @0x0C,
  * TEX1 @0x10, TEX2 @0x14.
  */
+#ifdef __MWERKS__
 asm void write_strips_s16(register u32 vtxAttrs, register u8 *vtxBase, register u16 *indices, register u32 count)
 {
     nofralloc
@@ -2369,6 +2389,55 @@ asm void write_strips_s16(register u32 vtxAttrs, register u8 *vtxBase, register 
     bgt @next_strip
     blr
 }
+#else
+/* PC port: the same FIFO stream through gx_core's typed sinks (u16 indices and s16 vertex
+ * components are native after the load-time swap; the colour at 0x18 is bytes) */
+void write_strips_s16(u32 vtxAttrs, u8 *vtxBase, u16 *indices, u32 count)
+{
+    s32 left = count;
+
+    do
+    {
+        u32 n = *indices++;
+        s32 v = n;
+
+        pc_gx_fifo_u8(0x99);
+        pc_gx_fifo_u16(n);
+        do
+        {
+            u8 *p = vtxBase + *indices++;
+            s16 *h = (s16 *)p;
+            int i;
+
+            for (i = 0; i < 6; i++)
+                pc_gx_fifo_s16(h[i]);
+            if (vtxAttrs & (1 << 12))
+            {
+                pc_gx_fifo_u8(p[0x18]);
+                pc_gx_fifo_u8(p[0x19]);
+                pc_gx_fifo_u8(p[0x1A]);
+                pc_gx_fifo_u8(p[0x1B]);
+            }
+            if (vtxAttrs & (1 << 13))
+            {
+                pc_gx_fifo_s16(h[6]);
+                pc_gx_fifo_s16(h[7]);
+            }
+            if (vtxAttrs & (1 << 14))
+            {
+                pc_gx_fifo_s16(h[8]);
+                pc_gx_fifo_s16(h[9]);
+            }
+            if (vtxAttrs & (1 << 15))
+            {
+                pc_gx_fifo_s16(h[10]);
+                pc_gx_fifo_s16(h[11]);
+            }
+        } while (--v > 0);
+        left -= n + 1;
+    } while (left > 0);
+}
+#endif
 
 struct GMAShape *avdisp_draw_static_shape_now(struct GMAModel *model, struct GMAShape *shape,
                                               struct GMATevLayer *tevLayers)
@@ -2481,6 +2550,7 @@ void avdisp_end_model(int stitching)
 }
 
 /* Writes a BP register */
+#ifdef __MWERKS__
 asm void write_gen_mode_reg(register u32 reg)
 {
     nofralloc
@@ -2491,6 +2561,13 @@ asm void write_gen_mode_reg(register u32 reg)
     stw r3, 0(r5)
     blr
 }
+#else
+void write_gen_mode_reg(u32 reg)
+{
+    pc_gx_fifo_u8(0x61);
+    pc_gx_fifo_u32(reg);
+}
+#endif
 
 /* Sets the cull mode (hardware encoding: 1 = back, 2 = front) directly in genMode */
 void set_cull_mode_hw(int cullMode)
@@ -2572,6 +2649,18 @@ GXTexObj *g_init_gma_model_materials(struct GMAModel *model, struct TPL *tpl, GX
     for (i = 0; i < model->tevLayerCount; i++)
     {
         tevLayers[i].texObj = &model->texObjs[i];
+#ifndef __MWERKS__
+        /* PC port: a layer naming a texture the TPL doesn't have (0xFFFF in some community
+         * stages' hidden [NODISP] models). The GC reads a header past the table and inits a
+         * never-drawn texture from it; hashing texels at that wild address crashes the port,
+         * so the layer gets an empty texture instead. */
+        if (tevLayers[i].texIndex >= tpl->numTextures)
+        {
+            GXInitTexObj(tevLayers[i].texObj, NULL, 8, 8, 6, 0, 0, 0);
+            tevLayers[i].imagePtr = NULL;
+            continue;
+        }
+#endif
         g_init_gma_texture(&tevLayers[i], &tpl->texHeaders[tevLayers[i].texIndex], tpl);
     }
 

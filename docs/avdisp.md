@@ -269,6 +269,9 @@ avsystem how many entries are registered and reserves locked-cache space for the
 
 ## 7. Differences of the PC port (`avdisp_shim.c`, gx_core fog) from the original
 
+Historical: `avdisp_shim.c` was removed in phase 2 (section 8.5), the port now runs the original
+code; the table documents what changed with it.
+
 Legend: **V** = likely visible in game, (v) = visible only in special cases, - = not visible /
 dead path. "Port bug" = worth fixing separately; the port was not changed in this task.
 
@@ -365,37 +368,54 @@ code (`GXCallDisplayList`, `GXSetVtxDesc`, `GXClearVtxDesc`, `GXSetVtxAttrFmt` a
    the locked-cache DMA, read the skin source directly), `write_gen_mode_reg`, `fn_800698C0`. The C
    versions must be written to produce the same FIFO stream as the asm (that is what makes them
    testable, see 8.3).
-5. **A host buffer for the locked cache.** 0xE0000000 cannot be mapped on 32-bit Windows (kernel
-   half), so `LOCKED_CACHE` / `LC_MTX` / `LC_CACHE_BASE` must become `pc_locked_cache` (one 16 KB
-   32-byte aligned buffer) on PC, and mathutil's `mtxa` must point into the same buffer (offset 0)
-   because avdisp writes mtxA through both. `g_something_with_locked_cache` in stubs_manual.c
-   already hands out a 16 KB static; unify the two. The quantisation constant at 0xE00001A8 is
-   only used by the asm material colour function and disappears with its C version.
-6. **64-bit: pointer fields of disc structs as `DPTR`** (docs/x64.md): GMAModel.texObjs,
-   dlRecordPtr; GMATevLayer.texObj, imagePtr; GMAShape.recordedDispLists[2];
-   GMAModelEntry.model/name; GMA.modelsBase/modelEntries/namesBase; TPL.texHeaders/fileData.
-   The DOL files currently declare their own local structs (avload.c, avdisp.c) - move them into
-   one `include/gma.h` shared with include/avdisp.h first, with `DPTR` (empty on GC, so the GC
-   build stays byte-identical). GXTexObj arrays come from `alloc_from_set_heap` (game heap in GC
-   RAM, OK for DPTR). `data_buffer` / `lbl_80199384` and the callback pointers are plain
-   pointers in .sbss (not in disc data) and can stay native; the callback argument structs
-   (`MaterialCallbackArg`, 0x38 bytes) are shared with REL code (`struct BallEnvArg`) and must keep
-   one definition. Function pointers cannot be `__ptr32` (clang 19): keep them native.
-7. **Byte order** (endian_gma.c): today it swaps model/shape headers and tev layers at load and
-   leaves display lists, deformable 16-bit payload and the layer word at 0x10 big-endian. With the
-   compiled original:
-   * keep swapping the headers at load (the C code reads them as native u32/u16/float),
-   * swap the layer word at 0x10 too (the original reads `unk10 & 0xF`, the port reads byte
-     0x13 today) - or keep it BE and read it through an accessor in `#ifndef __MWERKS__`,
-   * keep display lists big-endian (they go to the GX parser, which reads BE like the hardware),
-   * deformable data: the f32 vertex array is CPU-written by the skinning, so it must be native;
-     the index streams (u32/u16 offsets) are read by `write_strips_f32`/`write_strips_s16` - swap them at
-     load, and swap 16-bit vertices only if the FIFO sink takes native values (decide in one place:
-     the sink is the natural point to accept native data and the DL parser BE data),
-   * `fn_800698C0`/`fn_80069870`/`fn_8006991C`/`fn_80069964` hand deformable data to REL code that
-     already expects native (mini_globals.c versions), keep that.
-   Add a byte-order hook per field group in endian_gma.c (`pc_swap_gma_model`) instead of ad-hoc
-   reads in the renderer.
+5. **A host buffer for the locked cache** (done in dolswap2). 0xE0000000 cannot be mapped on
+   32-bit Windows (kernel half), so `LOCKED_CACHE` is `pc_locked_cache` on PC (pc_port
+   `locked_cache.c` / `pc_locked_cache.h`: one 16 KB 32-byte aligned buffer). Its layout follows
+   the GC boot (`init_loched_cache(1)`, `g_init_locked_cache_mtx_stack(0x20, 1)`): mathutil's
+   data block at 0 (mtxA 0x00, mtxB 0x30; avdisp writes mtxA through both `mtxa` and
+   `LC_MTX`), blocks 0-4 reserved (GC: graphics_info 0x1C0, current_gx_settings 0x1E0), the
+   matrix stack in blocks 5-6 (0x1400), blocks 14-15 reserved for the skinning DMA (0x3800).
+   The 1 KB block allocator `g_something_with_locked_cache` / `fn_80064FE0` / `fn_800650C8`
+   is a C copy of avsystem's: main_loop's ord-table block gets block 7 (0x1C00) and
+   `fn_8006ABF0` the remaining 6 KB at 0x2000, as on GC. The quantisation constant at
+   0xE00001A8 is only used by the asm material colour function and disappears with its C
+   version.
+6. **64-bit: pointer fields of disc structs as `DPTR`** (docs/x64.md; done in dolswap2):
+   `include/gma.h` is the one definition of GMATevLayer, GMAModel, GMAShape,
+   GMAExtraDispLists, GMADeformHeader, GMAModelEntry, GMA, TPL and TPLTextureHeader for
+   avdisp.c, avload.c, the RELs (avdisp.h and bitmap.h include it) and the port, with DPTR on
+   GMAModel.texObjs/dlRecordPtr, GMATevLayer.texObj/imagePtr, GMAShape.recordedDispLists[2],
+   GMAModelEntry.model/name, GMA.modelsBase/modelEntries/namesBase, TPL.texHeaders/
+   fileData/texObjs, and PC static asserts on the GC offsets/sizes. REL names won:
+   TPLTextureHeader.unkC is avload's max LOD, TPL.texObjs is avload's flags word (0, bit 0 =
+   don't free). GXColor/GXTexObj live in `gxtypes.h`, Vec/Mtx in `mathtypes.h`, so the DOL
+   files include gma.h without the REL prototypes. GXTexObj arrays come from
+   `alloc_from_set_heap` (game heap in GC RAM, OK for DPTR). `data_buffer` / `lbl_80199384`
+   and the callback pointers are plain pointers in .sbss and stay native, but
+   `lbl_80199320` (TEV material callback, swapped by `fn_80066A58(u32)`) holds a function
+   pointer in a `u32`: works below 4 GiB, should become `uptr` on PC. The callback argument
+   structs (`MaterialCallbackArg`, 0x38 bytes on GC, 0x48 on x64) have the same field types
+   as the REL's `struct BallEnvArg`, so both grow alike. Function pointers cannot be
+   `__ptr32` (clang 19): keep them native.
+7. **Byte order** (endian_gma.c; done in dolswap2): the load-time swap
+   (`pc_swap_gma_model`, right after the read in avload.c) makes everything the C code
+   reads native, and only the GX command streams stay big-endian. The contract (top of
+   `endian_gma.c`):
+   * native: archive/entry table, GMAModel header, GMATevLayer flags/texIndex and the
+     combine-mode word `unk10` (@0x10: the original reads `unk10 & 0xF`, `fn_80066C40`
+     does `unk10 = (unk10 & 0xFF) | modes`), bind matrices, all GMAShape headers, the
+     extra-list sizes, GMADeformHeader, the SKIN bone parent table, and the deformable
+     payload: f32 models' u32 index streams, f32 vertex words and skin source entries;
+     GCMF_16BIT models' u16 index streams and the 12 s16 of each 0x20-byte vertex
+     (pos 0x00, nrm 0x06, tex0-2 0x0C/0x10/0x14). Only one 16-bit deformable model exists on
+     the disc: `ICOSA_BALL` of init/m_race.gma (race2 walks its vertices through
+     `fn_800698C0`).
+   * bytes: colours (shape RGBA8, vertex RGBA8 @0x30 f32 / @0x18 16-bit), u8 fields, names.
+   * big-endian: static display lists (shape + 0x60 and the extra lists); they go to the GX
+     parser, which reads them like the hardware.
+   So the C versions of `write_strips_f32`/`write_strips_s16` read native u32/u16 indices
+   and native f32/s16 vertex components and feed them to the FIFO sink as values;
+   `fn_800698C0`/`fn_80069870`/`fn_8006991C`/`fn_80069964` hand native data to REL code.
 8. **Symbols**: the shim's functions must be removed one by one as the compiled ones are linked
    (same names); `stubs_gen.c` entries `fn_80066C98`, `fn_80065C94`, `fn_8006ABF0`,
    `GXCallDisplayList`, `GXSetVtxDesc`, ... go away with them. gx_core's fog functions
@@ -473,3 +493,43 @@ helpers and `g_init_gma*` from the shim; move `load_gx_pos_nrm_mtx` /
 its own cached setters, `gxfx_leave`'s resets and `pc_gxcache_forget_tev` must go (they defeat the
 cache across shapes); `set_cull_mode_hw` writes `current_gx_settings->cullMode` and genMode
 (BP 0x00) - extend the gx_core BP decoder; `GXInitTexObjData` exists in gx_core.
+
+### 8.5 Phase 2 (branch dolswap2): the original renderer
+
+`src/dol/avdisp.c` is compiled into the port and `pc_port avdisp_shim.c` is gone: materials,
+material cache, culling, stitching, deformable/skinned drawing, the matrix pool, `g_init_gma*`,
+`fn_80066C40` / `fn_80066C98` and the deformable accessors (`fn_80069870`, `fn_8006991C`,
+`fn_800698C0`, formerly in mini_globals.c) are all the decompiled code. PC-only parts (all
+`#ifndef __MWERKS__`, GC 21/21):
+
+* C versions of the asm functions that write the same FIFO stream as the asm through gx_core's
+  typed sinks (`pc_gx_fifo_u8/u16/s16/u32/f32`, native values; gx_core serializes them as GC
+  big-endian bytes and decodes them with the same command processor as `GXCallDisplayList`):
+  `set_material_ambient_regs` (XF 0x100A/0x100C, GQR2 u8 quantisation = `pc_psq_st_u8`),
+  `g_write_to_gfx_fifos` (0x40 call display list), `write_strips_f32` / `write_strips_s16`
+  (draw 0x98/0x99 + vertex data), `write_gen_mode_reg` (BP genMode, gx_core takes the cull bits),
+  `skin_model_vertices` (same arithmetic order, skin source read directly instead of through
+  the locked-cache DMA), `fn_800698C0`; in gxutil.c `load_gx_pos_nrm_mtx` /
+  `g_smth_with_gpu_and_locked_cache_mtx` (XF matrix loads).
+* `OSGetArenaHi`/`OSSetArenaHi` take/return u32 on PC; pointer <-> integer casts use `uptr`.
+* `g_init_gma_model_materials`: a layer whose texture index is past the TPL's table (community
+  stages) gets an empty texture instead of a header read past the table.
+* avload.c `g_init_gma_texture`: an invalid TPL texture (format flag 0x100) keeps an empty texture
+  object instead of `texObj = NULL`: the shape's material loads it through the pointer and address
+  0 is not mapped on PC (stage 189 crashed since phase 1, when avload.c was compiled).
+* mathutil.c: `mtx_mult` exported, `g_math_unk12` (0x80064084) added.
+* gx_core no longer resets TEV / swap / indirect state at frame start (`gxfx_leave` and
+  gxcache's `pc_gxcache_forget_tev` are gone): GX state persists across shapes and frames as on
+  GC and the cache stays exact. Texgens read TEX1/TEX2 whenever a command-processor draw's
+  vertex descriptor streams them (was the shim's `gx_set_multi_texcoord` toggle).
+
+The section 7 differences of the shim are therefore gone (A1, B*, C*, D*); the expected visible
+ones were A1 (model direction (0,0,-1)) and D4 (TEX1/TEX2 of deformable shapes, 204 lists /
+23444 vertices on the disc now stream them). Tests: `SMB2_DL_SELFTEST=1` (decoder unit test,
+every GMA display list and deformable list on the disc through the compiled avdisp.c FIFO
+writers vs the old shim interpreter: 0 mismatches). Against Dolphin (scenes of the dolswap2
+evidence set): A1 is fixed (st106 checkered gold sphere, st215 chrome tube, Dr. Bad-Boon's
+monocle and eyes now shine like on GC), D4 is fixed for the WA2_SHIP sails (st136: the second
+layer's fine pattern instead of long streaks). The whale sea of bg_wha2 (st18) still differs from
+Dolphin (foam blotches / tinted far water missing): that water is drawn through bg_whale's own
+TEV setup and EFB copies, not a D4 case, and looked the same before phase 2.
